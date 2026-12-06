@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock Bank Shell</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; }
+      header { background: #12324a; color: #fff; padding: 12px 24px; display: flex; gap: 24px; align-items: center; }
+      header a { color: #cfe6f7; margin-right: 16px; }
+      #outlet { display: block; padding: 24px; }
+    </style>
+  </head>
+  <body>
+    <!-- Shell: light DOM. Micro apps are mounted into #outlet, each inside its own shadow root. -->
+    <header data-test-id="shell-header">
+      <strong>Mock Bank Shell</strong>
+      <nav>
+        <a href="#/transfer" data-test-id="shell-nav-transfer">Transfer</a>
+        <a href="#/accounts" data-test-id="shell-nav-accounts">Accounts</a>
+        <a href="#/cards" data-test-id="shell-nav-cards">Cards</a>
+      </nav>
+    </header>
+    <div id="outlet"></div>
+    <script type="module" src="/src/shell.js"></script>
+  </body>
+</html>

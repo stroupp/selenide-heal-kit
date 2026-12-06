@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// MCP server that exposes the flow scripts as tools (stdio, no dependencies).
+// VS Code starts it from .vscode/mcp.json; Copilot agent mode then calls the tools directly instead
+// of typing terminal commands. Each tool runs one script from tools/ and returns its output.
+//
+// The protocol is JSON-RPC 2.0, one JSON message per line on stdin/stdout. Nothing else may be
+// written to stdout; diagnostics go to stderr.
+
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import readline from 'node:readline';
+import { testsRoot } from './lib.mjs';
+
+const text = description => ({ type: 'string', description });
+
+const TOOLS = [
+  {
+    name: 'heal_doctor',
+    description: 'Check that this machine can run the UI test flow (Java, Maven, browser driver, hook, heal.env, local LLM) and list how to fix what is missing. Run this first on a new machine.',
+    properties: { runTests: { type: 'boolean', description: 'Also run the whole test suite once (slow).' } },
+    command: input => ['doctor.mjs', ...(input.runTests ? ['--run'] : [])]
+  },
+  {
+    name: 'heal_audit_testids',
+    description: 'Scan one React page file and the local components it imports. Lists the elements a test would touch, which already have data-test-id, which are missing, proposes ids as <page>-<what>-<kind>, recommends a flow mode, and writes target/flow/testid-plan.json. Changes nothing.',
+    properties: {
+      entry: text('Page file, absolute or relative to the UI project root.'),
+      page: text('Page name used as the test id prefix, for example "cards".'),
+      uiRoot: text('UI project root. Defaults to HEAL_UI_ROOT from heal.env.')
+    },
+    required: ['entry'],
+    command: input => ['audit-testids.mjs', '--entry', input.entry, ...(input.page ? ['--page', input.page] : []), ...(input.uiRoot ? ['--ui', input.uiRoot] : [])]
+  },
+  {
+    name: 'heal_apply_testids',
+    description: 'Insert the approved test ids from target/flow/testid-plan.json into the React source. This edits the UI project: call it only after the user approved the list.',
+    properties: {},
+    command: () => ['audit-testids.mjs', '--apply']
+  },
+  {
+    name: 'heal_step_catalog',
+    description: 'List the existing Cucumber step definitions, Page Objects and feature files of the test project, so new tests reuse them.',
+    properties: {},
+    command: () => ['step-catalog.mjs']
+  },
+  {
+    name: 'heal_run_and_heal',
+    description: 'Run the Cucumber/Selenide tests and heal missing locators. Other failures are classified (compile error, undefined step, assertion, browser...) and recorded in engeller.md. Patches are kept only if the run ends green. Takes from 30 seconds to several minutes.',
+    properties: {
+      tags: text('Cucumber tag filter, for example "@cards". Omit to run everything.'),
+      apply: { type: 'boolean', description: 'Patch the Page Object and rerun. False only reports the proposal. Default true.' }
+    },
+    command: input => ['heal.mjs', ...(input.apply === false ? [] : ['--apply']), ...(input.tags ? ['--tags', input.tags] : [])]
+  },
+  {
+    name: 'heal_verify_testids',
+    description: 'After a test run, check that every test id in the plan really appeared in the page DOM. Reports ids that are in the React source but never reached the DOM (usually a component that does not forward the prop).',
+    properties: {},
+    command: () => ['verify-testids.mjs']
+  },
+  {
+    name: 'heal_record_obstacle',
+    description: 'Append a record to engeller.md when a step cannot be solved after two attempts. Hosts, IPs, paths, e-mails and long numbers are removed automatically.',
+    properties: {
+      step: text('Flow step, for example "5 (test yazımı)".'),
+      kind: text('Short class of the problem, for example "derleme-hatasi".'),
+      detail: text('The error text, last lines are enough.'),
+      tried: text('What was tried.')
+    },
+    required: ['step', 'kind', 'detail'],
+    command: input => ['obstacle.mjs', '--step', input.step, '--kind', input.kind, '--detail', input.detail, ...(input.tried ? ['--tried', input.tried] : [])]
+  }
+];
+
+function runScript(args) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [path.join(testsRoot, 'tools', args[0]), ...args.slice(1)], { cwd: testsRoot });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk; });
+    child.stderr.on('data', chunk => { output += chunk; });
+    child.on('error', error => resolve({ code: 1, output: error.message }));
+    child.on('close', code => resolve({ code, output: output.trim() }));
+  });
+}
+
+function send(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
+async function handle(message) {
+  const { id, method, params } = message;
+  if (id === undefined) return; // notification: nothing to answer
+
+  if (method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: params?.protocolVersion ?? '2024-11-05',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'heal', version: '0.1.0' },
+        instructions: 'Tools for writing and healing Selenide + Cucumber UI tests for React pages in a micro UI shell. Follow the steps in .github/prompts/sayfa-testi-yaz.prompt.md. Never read or print heal.env.'
+      }
+    });
+  } else if (method === 'ping') {
+    send({ jsonrpc: '2.0', id, result: {} });
+  } else if (method === 'tools/list') {
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        tools: TOOLS.map(tool => ({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: { type: 'object', properties: tool.properties, required: tool.required ?? [] }
+        }))
+      }
+    });
+  } else if (method === 'tools/call') {
+    const tool = TOOLS.find(candidate => candidate.name === params?.name);
+    const input = params?.arguments ?? {};
+    const missing = (tool?.required ?? []).filter(name => input[name] === undefined || input[name] === '');
+    if (!tool || missing.length > 0) {
+      send({ jsonrpc: '2.0', id, error: { code: -32602, message: tool ? `Missing arguments: ${missing.join(', ')}` : `Unknown tool: ${params?.name}` } });
+      return;
+    }
+    const { code, output } = await runScript(tool.command(input).map(String));
+    send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: output || '(no output)' }], isError: code !== 0 } });
+  } else {
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
+  }
+}
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  if (!line.trim()) return;
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+    return;
+  }
+  handle(message).catch(error => {
+    process.stderr.write(`${error.stack ?? error}\n`);
+    if (message.id !== undefined) send({ jsonrpc: '2.0', id: message.id, error: { code: -32603, message: String(error.message ?? error) } });
+  });
+});
