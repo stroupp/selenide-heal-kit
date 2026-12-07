@@ -338,13 +338,13 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.6.4 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.4.vsix`). Eskisini kaldırmaya
+Eklentinin 0.6.5 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.5.vsix`). Eskisini kaldırmaya
 gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek"). **Test projesine dosya kopyalamak
 gerekmez.**
 
 | Alan | Ne yazılır |
 |---|---|
-| tnsnames.ora dosyası | Dosyanın tam yolu. Kit tablo yapısını buradaki takma adlarla okur. |
+| tnsnames.ora dosyası | Dosyanın tam yolu (dosyanın durduğu klasör de olur). Kit tablo yapısını buradaki takma adlarla okur. |
 | JDBC sürücüsü (.jar) | ojdbc dosyasının tam yolu. Boşsa kullanıcı klasöründeki `.m2` içinde aranır. |
 | Veritabanı kullanıcısı, Veritabanı şifresi | Test ortamında okuma yetkisi olan kullanıcı. Şifre yalnızca `heal.env` içinde durur. |
 | Veri kaynakları | Virgülle `ad=VERITABANI.SEMA`. Örnek: `musteri=TESTDB.CRM, kart=TESTDB.CARD`. Adı siz seçersiniz. |

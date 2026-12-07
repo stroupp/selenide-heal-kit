@@ -33,6 +33,10 @@ const ledgerFile = path.join(testsRoot, 'heal-db-defter.jsonl');
 const NAME = /^[A-Za-z0-9_$#]+$/;
 // Direct mode: no project gateway is named and a tnsnames.ora (or a JDBC address) is given. The kit
 // then reads structure and checks connections with its own read-only probe, outside the test project.
+// A folder is accepted too: the file in it is tnsnames.ora.
+if (process.env.HEAL_TNS_FILE && existsSync(process.env.HEAL_TNS_FILE) && statSync(process.env.HEAL_TNS_FILE).isDirectory()) {
+  process.env.HEAL_TNS_FILE = path.join(process.env.HEAL_TNS_FILE, 'tnsnames.ora');
+}
 const directMode = !settings.db.gatewayClass && Boolean(process.env.HEAL_TNS_FILE || process.env.HEAL_DB_JDBC_URL);
 
 if (options.baglanti) connections();

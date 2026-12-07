@@ -253,9 +253,10 @@ function tnsAliases(file) {
   if (!file) return result;
   let text;
   try {
+    if (fs.statSync(file).isDirectory()) file = path.join(file, 'tnsnames.ora'); // a folder is accepted too
     text = fs.readFileSync(file, 'latin1').replace(/#.*$/gm, '');
   } catch {
-    result.error = 'dosya okunamadı';
+    result.error = 'dosya okunamadı (dosyanın tam yolunu yazın, örnek: ...' + path.sep + 'tnsnames.ora)';
     return result;
   }
   let depth = 0;

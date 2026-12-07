@@ -124,7 +124,8 @@ public final class TestData {
             if (!template.isEmpty()) {
                 return template.replace("{alias}", database);
             }
-            return "jdbc:oracle:thin:@" + descriptor(Path.of(machine("HEAL_TNS_FILE")), database);
+            Path file = Path.of(machine("HEAL_TNS_FILE"));
+            return "jdbc:oracle:thin:@" + descriptor(Files.isDirectory(file) ? file.resolve("tnsnames.ora") : file, database);
         }
 
         /** The "(DESCRIPTION=...)" text of an alias in a tnsnames.ora file, without white space. */
