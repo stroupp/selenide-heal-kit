@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config, configFile, configOverrides, configProblem, envFile, journal, loadEnv, parseArgs, runLog, startRun, testsRoot } from './lib.mjs';
+import { config, configFile, configOverrides, configProblem, envFile, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
 import { chat, listModels } from './llm.mjs';
 
 const { options } = parseArgs();
@@ -152,6 +152,11 @@ check('Hata hook\'u', hook ? 'ok' : 'fail', hook ? rel(hook) : 'failed-candidate
 check('Shell yardımcısı', helper ? 'ok' : 'fail', helper ? rel(helper) : 'byTestId yardımcısı yok',
   'support/Shell.java dosyasını test projesine kopyalayın; paket adını projeye göre düzeltin.');
 
+if (/run-tests\.cmd$/.test(kitConfig.testCommand) && !env.HEAL_TEST_CMD && !existsSync(path.join(testsRoot, 'run-tests.cmd'))) {
+  check('Test komutu', 'warn', 'run-tests.cmd proje kökünde yok; yerine şu kullanılacak: ' + resolveTestCommand(kitConfig.testCommand).replace(/"[^"]*[\\/]([^"\\/]+)"/g, '$1'),
+    'Sorun değil; heal.env içindeki Maven, Java ve settings.xml ayarları yine uygulanır. İsterseniz kitteki run-tests.cmd dosyasını pom.xml\'in yanına kopyalayın.');
+}
+
 // ---------- heal.config.json ----------
 if (configProblem()) {
   check('heal.config.json', 'fail', `okunamadı: ${configProblem()}`, 'Dosya geçerli JSON olmalı (çift tırnak, sonda virgül yok, ters bölü çift yazılır).');
@@ -204,7 +209,7 @@ if (!env.HEAL_LLM_ENDPOINT) {
 // ---------- Optional full run ----------
 if (options.run) {
   console.log('Testler koşuluyor (ilk seferde bağımlılık indirir, birkaç dakika sürebilir)...');
-  const suite = run(env.HEAL_TEST_CMD || kitConfig.testCommand);
+  const suite = run(resolveTestCommand(kitConfig.testCommand));
   const reason = /Could not (resolve|transfer|find artifact)|Non-resolvable/.test(suite.text) ? 'Maven bağımlılıkları indirilemedi (depo ayarı)'
     : /SessionNotCreated|Could not start a new session|Unable to obtain: chromedriver|selenium-manager/i.test(suite.text) ? 'tarayıcı sürücüsü başlatılamadı'
     : /ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED/.test(suite.text) ? 'test edilen uygulamaya ulaşılamadı'

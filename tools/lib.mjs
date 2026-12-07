@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.4.1';
+export const KIT_VERSION = '0.4.2';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -105,6 +105,18 @@ export function configOverrides() {
  * Loads heal.env (machine settings and secrets) into process.env. A variable that is already set in
  * the environment wins. Child processes (the test run) inherit the values. Returns the keys it found.
  */
+// The command that runs the suite. run-tests.cmd applies the heal.env settings itself; when that
+// file was not copied into the project, the same settings are applied here so the run still works.
+export function resolveTestCommand(configured) {
+  if (process.env.HEAL_TEST_CMD) return process.env.HEAL_TEST_CMD;
+  if (!/run-tests\.cmd$/.test(configured) || existsSync(path.join(testsRoot, 'run-tests.cmd'))) return configured;
+  const env = process.env;
+  if (env.HEAL_JAVA_HOME) env.JAVA_HOME = env.HEAL_JAVA_HOME;
+  const wrapper = path.join(testsRoot, 'mvnw.cmd');
+  const maven = env.HEAL_MVN ? '"' + env.HEAL_MVN + '"' : existsSync(wrapper) ? '"' + wrapper + '"' : 'mvn';
+  return maven + ' -q -B test' + (env.HEAL_MAVEN_SETTINGS ? ' -s "' + env.HEAL_MAVEN_SETTINGS + '"' : '');
+}
+
 export function loadEnv() {
   if (!existsSync(envFile)) return [];
   const keys = [];

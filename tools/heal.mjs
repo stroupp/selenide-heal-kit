@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { config, ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, runLog, startRun, testsRoot } from './lib.mjs';
+import { config, ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
 import { chat, healMessages, llmConfigured, parseAnswer } from './llm.mjs';
 
 loadEnv();
@@ -26,8 +26,7 @@ const ATTR = settings.testIdAttribute;
 const { options, rest } = parseArgs();
 const apply = Boolean(options.apply);
 const maxRuns = Number(options.max) || settings.maxHealRuns;
-const testCommand = options.cmd ?? process.env.HEAL_TEST_CMD
-  ?? (/run-tests\.cmd$/.test(settings.testCommand) && !existsSync(path.join(testsRoot, 'run-tests.cmd')) ? 'mvn -q -B test' : settings.testCommand);
+const testCommand = options.cmd ?? resolveTestCommand(settings.testCommand);
 const testArgs = [
   '-Dheal.snapshot=always',
   ...(typeof options.tags === 'string' ? [`${settings.tagArgument}${options.tags}`] : []),
