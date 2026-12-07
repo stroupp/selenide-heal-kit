@@ -196,6 +196,12 @@ test-id'ler, etiket metinleri. Kurum ya da proje adını içeren kelimeleri `hea
 `maskWords` listesine yazın; yeni kayıtlarda `<gizli-1>` olarak görünür. Temizlik en iyi çabadır:
 dışarı çıkarmadan önce okuyun ve kurumunuzun kurallarına uyun.
 
+### Koşuyu canlı izleme
+
+Testler koşarken çıktı anında `heal-logs/canli.log` dosyasına yazılır. Dosyayı VS Code'da açık tutun;
+kendiliğinden yenilenir. Koşu bitince dosya, diğer kayıtlar gibi temizlenmiş haliyle yeniden yazılır.
+Koşu sürerken içinde ham çıktı vardır; fotoğrafını koşu bittikten sonra çekin.
+
 ## 7. Projeye uyarlama: heal.config.json
 
 Banka projesi bu deneme ortamından farklıysa **betikleri değil bu dosyayı** değiştirin. Rapor,

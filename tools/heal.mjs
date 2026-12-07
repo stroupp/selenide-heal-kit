@@ -14,9 +14,9 @@
 // The LLM may only choose among test ids that exist on the failed page; anything else is rejected.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { config, ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
+import { config, ensureDir, healDir, journal, loadEnv, logDir, parseArgs, recordObstacle, resolveTestCommand, runLog, sanitize, startRun, testsRoot } from './lib.mjs';
 import { chat, healMessages, llmConfigured, parseAnswer } from './llm.mjs';
 
 loadEnv();
@@ -219,8 +219,23 @@ process.exitCode = status === 'passed' ? 0 : 1;
 
 function runTests() {
   const started = Date.now();
-  const result = spawnSync(commandLine, { cwd: testsRoot, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  // The test process writes straight into heal-logs/canli.log, so the run can be watched while it
+  // is still going (open the file in the editor; it refreshes by itself). When the run ends the
+  // file is rewritten sanitized, like every other log.
+  ensureDir(logDir);
+  const liveFile = path.join(logDir, 'canli.log');
+  writeFileSync(liveFile, `# Kosu ${runCount} basladi ${new Date().toLocaleTimeString('tr-TR')} | canli cikti, kosu bitince temizlenmis hali yazilir\n\n`, 'utf8');
+  console.log(`Koşu ${runCount} başladı. Canlı çıktı: heal-logs/canli.log`);
+  const fd = openSync(liveFile, 'a');
+  let result;
+  try {
+    result = spawnSync(commandLine, { cwd: testsRoot, shell: true, stdio: ['ignore', fd, fd] });
+  } finally {
+    closeSync(fd);
+  }
+  const output = readFileSync(liveFile, 'utf8').split('\n').slice(2).join('\n');
+  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  writeFileSync(liveFile, `# Kosu ${runCount} bitti | cikis kodu ${result.status} | ${seconds} sn\n\n${sanitize(output)}`, 'utf8');
   runLog(`komut: ${commandLine}\ncikis kodu: ${result.status}${result.error ? ` (${result.error.message})` : ''}, sure: ${((Date.now() - started) / 1000).toFixed(1)} sn\n${output}`,
     `Kosu ${runCount}: test ciktisi (tam)`);
   return { passed: result.status === 0, output };
