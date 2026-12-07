@@ -10,7 +10,9 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { flowDir, healDir, journal, parseArgs, recordObstacle } from './lib.mjs';
+import { flowDir, healDir, journal, parseArgs, recordObstacle, startRun } from './lib.mjs';
+
+startRun('verify');
 
 const { options } = parseArgs();
 const planFile = path.resolve(options.plan ?? path.join(flowDir, 'testid-plan.json'));

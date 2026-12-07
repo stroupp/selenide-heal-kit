@@ -17,7 +17,17 @@ http.createServer((request, response) => {
   let raw = '';
   request.on('data', chunk => { raw += chunk; });
   request.on('end', () => {
-    const body = JSON.parse(raw);
+    response.setHeader('Content-Type', 'application/json');
+    if (request.url.endsWith('/models')) {
+      response.end(JSON.stringify({ data: [{ id: 'fake-heal-model' }] }));
+      return;
+    }
+    let body;
+    try { body = JSON.parse(raw); } catch { response.writeHead(400); response.end('{"error":"bad json"}'); return; }
+    if (!/Missing test id: /.test(body.messages.at(-1).content)) {
+      response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }));
+      return;
+    }
     ensureDir(path.join(testsRoot, 'target'));
     writeFileSync(path.join(testsRoot, 'target', 'heal-llm-request.json'), JSON.stringify(body, null, 2), 'utf8');
 

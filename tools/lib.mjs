@@ -1,16 +1,92 @@
 // Shared helpers for the flow scripts. No dependencies.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+/** Version of this kit. Shown in every report so it is clear which scripts produced it. */
+export const KIT_VERSION = '0.3.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const flowDir = path.join(testsRoot, 'target', 'flow');
 export const healDir = path.join(testsRoot, 'target', 'heal');
 export const obstacleFile = path.join(testsRoot, 'engeller.md');
-
 export const envFile = path.join(testsRoot, 'heal.env');
+export const configFile = path.join(testsRoot, 'heal.config.json');
+export const journalFile = path.join(testsRoot, 'heal-gunluk.jsonl');
+export const logDir = path.join(testsRoot, 'heal-logs');
+
+// ---------- project configuration ----------
+
+/**
+ * Everything that differs from one project to another lives in heal.config.json, not in the code.
+ * Adapt the kit by editing that file; tools/rapor.mjs prints the non-default values, so the setup
+ * of a machine can be understood without seeing any code.
+ */
+export const DEFAULT_CONFIG = {
+  // Attribute that carries the test id in the UI code and in the DOM.
+  testIdAttribute: 'data-test-id',
+  // Folders, relative to the test project root.
+  javaTestRoot: 'src/test/java',
+  featureRoot: 'src/test/resources',
+  // Command that runs the tests, and how a Cucumber tag filter is passed to it.
+  testCommand: '.\\run-tests.cmd',
+  tagArgument: '-Dcucumber.filter.tags=',
+  extraTestArgs: [],
+  // Healing.
+  maxHealRuns: 3,
+  confidentScore: 0.55,
+  confidentMargin: 0.15,
+  snippetChars: 4000,
+  // Java packages (path fragments) whose stack frames are never the failing Page Object.
+  ignoreFramesIn: ['support', 'hooks'],
+  // Extra failure classes: name -> regular expression matched against the test output.
+  extraFailureKinds: {},
+  // Extra component names for the test id audit: kind -> regular expression on the JSX tag name.
+  extraComponentKinds: {},
+  // Class names or roles that mark an element a test asserts on (messages, result panels).
+  assertableClassPattern: '(error|success|confirm|result|message|alert|toast|summary)',
+  // Words that must never appear in logs and reports (company name, package prefix, project code).
+  // Each is replaced with <gizli-1>, <gizli-2>...
+  maskWords: []
+};
+
+let cachedConfig;
+export function config() {
+  if (cachedConfig) return cachedConfig;
+  let own = {};
+  if (existsSync(configFile)) {
+    try {
+      own = JSON.parse(readFileSync(configFile, 'utf8').replace(/^﻿/, ''));
+    } catch (error) {
+      cachedConfig = { ...DEFAULT_CONFIG }; // set first: printing below goes through sanitize(), which reads the config
+      configError = error.message;
+      console.error(`heal.config.json okunamadi (${error.message}); varsayilan ayarlar kullaniliyor.`);
+      return cachedConfig;
+    }
+  }
+  cachedConfig = { ...DEFAULT_CONFIG, ...own };
+  return cachedConfig;
+}
+
+let configError;
+/** The parse error of heal.config.json, if it could not be read. */
+export function configProblem() {
+  config();
+  return configError;
+}
+
+/** Keys of heal.config.json whose value differs from the default. */
+export function configOverrides() {
+  const current = config();
+  return Object.keys(current)
+    .filter(key => !key.startsWith('_') && JSON.stringify(current[key]) !== JSON.stringify(DEFAULT_CONFIG[key]))
+    .map(key => [key, current[key]]);
+}
+
+// ---------- machine settings and secrets ----------
 
 /**
  * Loads heal.env (machine settings and secrets) into process.env. A variable that is already set in
@@ -53,21 +129,43 @@ export function ensureDir(dir) {
   return dir;
 }
 
+/** Local time as "2026-12-07 14:31". */
+export function stamp(date = new Date()) {
+  const pad = number => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// ---------- sanitizing ----------
+
 /**
- * Removes what must not leave the bank: hosts, IPs, file paths, e-mails, long numbers.
+ * Removes what must not leave the bank: secret values, hosts, IPs, file paths, e-mails, long numbers.
  * Best effort only. Read a record before sharing it.
  */
 export function sanitize(text) {
+  let cleaned = String(text);
+
+  // Values of secrets that are loaded in this process (API key, passwords, cookies).
+  for (const [name, value] of Object.entries(process.env)) {
+    if (/KEY|PASSWORD|TOKEN|SECRET|COOKIE/.test(name) && value && value.length >= 6) {
+      cleaned = cleaned.replaceAll(value, '<gizli>');
+    }
+  }
+
   // The project's own location first (it may contain spaces, which the generic path rule cannot follow).
   const forward = testsRoot.replaceAll('\\', '/');
   const ownRoots = [testsRoot, forward, `/${forward}`, encodeURI(forward), `/${encodeURI(forward)}`]
     .sort((a, b) => b.length - a.length);
-  let cleaned = String(text);
   for (const ownRoot of ownRoots) {
     cleaned = cleaned.replaceAll(ownRoot, '<proje>');
   }
+  (config().maskWords ?? []).forEach((word, index) => {
+    if (typeof word === 'string' && word.length >= 2) {
+      cleaned = cleaned.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), `<gizli-${index + 1}>`);
+    }
+  });
   return cleaned
     .replace(/\bfile:\/+<proje>/gi, '<proje>')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, '$1 <gizli>')
     .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, '<email>')
     .replace(/\b(https?|wss?):\/\/[^\s/"'<>)]+/gi, '$1://<host>')
     .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, '<ip>')
@@ -76,6 +174,82 @@ export function sanitize(text) {
     .replace(/(^|[\s"'(])\/(?:[\w.-]+\/){2,}[\w.-]+/g, '$1<path>')
     .replace(/\b\d{8,}\b/g, '<number>');
 }
+
+// ---------- journal and run logs ----------
+
+/**
+ * Appends one line to heal-gunluk.jsonl. Every script records what it did and how it ended, so
+ * tools/rapor.mjs can show what works and what does not on this machine. Values are sanitized.
+ */
+export function journal(event) {
+  try {
+    const clean = JSON.parse(sanitize(JSON.stringify(event)));
+    appendFileSync(journalFile, `${JSON.stringify({ t: stamp(), run: currentRun?.id, ...clean })}\n`, 'utf8');
+  } catch {
+    // The journal must never break the tool that writes to it.
+  }
+}
+
+let currentRun;
+
+/**
+ * Starts the detailed log of this run: heal-logs/R0042-<tool>.log. From here on everything the
+ * script prints is also written there, sanitized, and runLog() adds detail that is too long for
+ * the screen (full test output, LLM requests and answers). tools/rapor.mjs --log R0042 pages
+ * through it. Returns the run id.
+ */
+export function startRun(tool, argv = process.argv.slice(2)) {
+  try {
+    ensureDir(logDir);
+    const numbers = readdirSync(logDir).map(name => Number(/^R(\d+)-/.exec(name)?.[1])).filter(Number.isFinite);
+    const id = `R${String((numbers.length ? Math.max(...numbers) : 0) + 1).padStart(4, '0')}`;
+    currentRun = { id, tool, file: path.join(logDir, `${id}-${tool}.log`), started: Date.now() };
+
+    // Keep the newest 300 logs.
+    const old = readdirSync(logDir).filter(name => /^R\d+-/.test(name)).sort().slice(0, -300);
+    for (const name of old) unlinkSync(path.join(logDir, name));
+
+    runLog(`# ${id} ${tool} | ${stamp()} | kit ${KIT_VERSION}`);
+    runLog(`# args: ${argv.join(' ') || '(yok)'}`);
+    runLog(`# node ${process.version} | ${os.platform()} ${os.release()}`);
+
+    for (const method of ['log', 'error', 'warn']) {
+      const original = console[method].bind(console);
+      console[method] = (...parts) => {
+        original(...parts);
+        runLog(parts.map(part => (typeof part === 'string' ? part : JSON.stringify(part))).join(' '));
+      };
+    }
+    process.on('exit', code => {
+      runLog(`# bitti: cikis kodu ${process.exitCode ?? code}, sure ${((Date.now() - currentRun.started) / 1000).toFixed(1)} sn`);
+    });
+    process.on('uncaughtException', error => {
+      runLog(`# BEKLENMEYEN HATA: ${error.stack ?? error}`);
+      journal({ tool, status: 'betik-hatasi', gist: String(error.message ?? error).slice(0, 160) });
+      console.error(error);
+      process.exit(1);
+    });
+    return id;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes text to the detailed run log only (not to the screen). Optionally under a section title. */
+export function runLog(text, title) {
+  if (!currentRun) return;
+  try {
+    appendFileSync(currentRun.file, `${title ? `\n----- ${title} -----\n` : ''}${sanitize(text)}\n`, 'utf8');
+  } catch {
+    // Logging must never break the tool.
+  }
+}
+
+export function currentRunId() {
+  return currentRun?.id;
+}
+
+// ---------- obstacles ----------
 
 function versions() {
   const found = { node: process.version, os: `${os.platform()} ${os.release()}` };
@@ -92,9 +266,21 @@ function versions() {
   return Object.entries(found).map(([name, value]) => `${name} ${value}`).join(', ');
 }
 
+/** The one or two lines of an error text that say what went wrong and where. */
+export function gistOf(detail) {
+  const lines = detail.split(/\r?\n/).map(line => line.replace(/^\[ERROR\]\s*/, '').trim()).filter(Boolean);
+  const index = lines.findIndex(line => /cannot find symbol|Element (not found|should)|Undefined|Ambiguous|ERR_[A-Z_]+|Could not|Unable to|not recognized|Exception|Timeout/i.test(line));
+  let cause = lines[Math.max(index, 0)] ?? '';
+  if (cause.endsWith(':') && lines[index + 1]) cause += ` ${lines[index + 1]}`; // the message is on the next line
+  const frame = /([A-Z]\w+\.(?:java|feature)):\[?(\d+)/.exec(detail);
+  const symbol = lines.find(line => /^symbol:/.test(line));
+  return [frame ? `${frame[1]}:${frame[2]}` : undefined, cause.replace(/<proje>\S*\s*/g, '').slice(0, 110), symbol]
+    .filter(Boolean).join(' | ').slice(0, 170);
+}
+
 /**
  * Appends one obstacle record to engeller.md. Called by the scripts on every failure they cannot
- * resolve, and by Copilot through tools/obstacle.mjs.
+ * resolve, and by Copilot through tools/obstacle.mjs. Returns the obstacle id (E01, E02...).
  */
 export function recordObstacle({ step, kind, command, detail, tried }) {
   if (!existsSync(obstacleFile)) {
@@ -102,7 +288,7 @@ export function recordObstacle({ step, kind, command, detail, tried }) {
       '# Engel kayıtları',
       '',
       'Akışta çözülemeyen her hata buraya aynı biçimde eklenir. Kayıtlar otomatik temizlenir',
-      '(sunucu adı, IP, dosya yolu, e-posta, uzun sayılar), ama paylaşmadan önce okuyun.',
+      '(gizli değerler, sunucu adı, IP, dosya yolu, e-posta, uzun sayılar), ama paylaşmadan önce okuyun.',
       ''
     ].join('\n'), 'utf8');
   }
@@ -113,7 +299,7 @@ export function recordObstacle({ step, kind, command, detail, tried }) {
 
   const record = [
     '',
-    `## ${id} | ${stamp()} | adım: ${step} | sınıf: ${kind}`,
+    `## ${id} | ${stamp()} | adım: ${step} | sınıf: ${kind}${currentRun ? ` | kayıt: ${currentRun.id}` : ''}`,
     '',
     command ? `- Komut: \`${sanitize(command)}\`` : undefined,
     `- Sürümler: ${versions()}`,
@@ -130,37 +316,88 @@ export function recordObstacle({ step, kind, command, detail, tried }) {
   return id;
 }
 
-/** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.2.0';
-export const journalFile = path.join(testsRoot, 'heal-gunluk.jsonl');
+// ---------- kit integrity ----------
 
-/** Local time as "2026-12-07 14:31". */
-export function stamp(date = new Date()) {
-  const pad = number => String(number).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+/** Files that make up the kit, relative to the test project root. */
+export function kitFiles() {
+  const out = [];
+  const walk = (dir, filter) => {
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      const entry = path.join(dir, name);
+      if (statSync(entry).isDirectory()) walk(entry, filter);
+      else if (filter(entry)) out.push(path.relative(testsRoot, entry).replaceAll('\\', '/'));
+    }
+  };
+  walk(path.join(testsRoot, 'tools'), file => /\.(mjs|ps1)$/.test(file) && !file.endsWith('manifest.json'));
+  walk(path.join(testsRoot, '.github'), file => file.endsWith('.md'));
+  for (const name of ['run-tests.cmd', 'ayarla.cmd']) {
+    if (existsSync(path.join(testsRoot, name))) out.push(name);
+  }
+  return out.sort();
 }
 
 /**
- * Appends one line to heal-gunluk.jsonl. Every script records what it did and how it ended, so
- * tools/rapor.mjs can show what works and what does not on this machine. Values are sanitized.
+ * One 5-character hash per line, ignoring line endings and trailing spaces. With these a machine can
+ * report which original lines of a kit file were edited there, without showing any code.
  */
-export function journal(event) {
-  try {
-    const clean = JSON.parse(sanitize(JSON.stringify(event)));
-    appendFileSync(journalFile, `${JSON.stringify({ t: stamp(), ...clean })}\n`, 'utf8');
-  } catch {
-    // The journal must never break the tool that writes to it.
-  }
+export function lineHashes(relative) {
+  return readFileSync(path.join(testsRoot, relative), 'utf8').replace(/^﻿/, '').split(/\r?\n/)
+    .map(line => createHash('sha256').update(line.trimEnd()).digest('hex').slice(0, 5));
 }
 
-/** The one or two lines of an error text that say what went wrong and where. */
-export function gistOf(detail) {
-  const lines = detail.split(/\r?\n/).map(line => line.replace(/^\[ERROR\]\s*/, '').trim()).filter(Boolean);
-  const index = lines.findIndex(line => /cannot find symbol|Element (not found|should)|Undefined|Ambiguous|ERR_[A-Z_]+|Could not|Unable to|not recognized|Exception|Timeout/i.test(line));
-  let cause = lines[Math.max(index, 0)] ?? '';
-  if (cause.endsWith(':') && lines[index + 1]) cause += ` ${lines[index + 1]}`; // the message is on the next line
-  const frame = /([A-Z]\w+\.(?:java|feature)):\[?(\d+)/.exec(detail);
-  const symbol = lines.find(line => /^symbol:/.test(line));
-  return [frame ? `${frame[1]}:${frame[2]}` : undefined, cause.replace(/<proje>\S*\s*/g, '').slice(0, 110), symbol]
-    .filter(Boolean).join(' | ').slice(0, 170);
+/**
+ * Compares the kit files on this machine with tools/manifest.json.
+ * Returns { kit, changed: [{file, added, removed, originalLines}], missing: [file], extra: [file] }.
+ * originalLines are line ranges of the released file that no longer exist here, e.g. "120-124,301".
+ */
+export function compareWithManifest() {
+  const manifestFile = path.join(testsRoot, 'tools', 'manifest.json');
+  if (!existsSync(manifestFile)) return undefined;
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  const present = kitFiles().filter(name => !name.startsWith('tools/dev/'));
+  const result = { kit: manifest.kit, changed: [], missing: [], extra: present.filter(name => !(name in manifest.files)) };
+
+  for (const [file, joined] of Object.entries(manifest.files)) {
+    if (!present.includes(file)) {
+      result.missing.push(file);
+      continue;
+    }
+    const original = joined.match(/.{5}/g) ?? [];
+    const current = lineHashes(file);
+    if (original.join('') === current.join('')) continue;
+
+    // Longest common subsequence of the two line lists: what is outside it was removed or added.
+    const rows = original.length;
+    const columns = current.length;
+    const table = Array.from({ length: rows + 1 }, () => new Uint16Array(columns + 1));
+    for (let i = rows - 1; i >= 0; i--) {
+      for (let j = columns - 1; j >= 0; j--) {
+        table[i][j] = original[i] === current[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+      }
+    }
+    const gone = [];
+    let i = 0;
+    let j = 0;
+    while (i < rows && j < columns) {
+      if (original[i] === current[j]) { i++; j++; }
+      else if (table[i + 1][j] >= table[i][j + 1]) gone.push(++i);
+      else j++;
+    }
+    while (i < rows) gone.push(++i);
+    const added = columns - (rows - gone.length);
+    const ranges = [];
+    for (const line of gone) {
+      const last = ranges.at(-1);
+      if (last && line - last[1] <= 1) last[1] = line;
+      else ranges.push([line, line]);
+    }
+    result.changed.push({
+      file,
+      added,
+      removed: gone.length,
+      originalLines: ranges.slice(0, 8).map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`)).join(',') + (ranges.length > 8 ? ',...' : '')
+    });
+  }
+  return result;
 }

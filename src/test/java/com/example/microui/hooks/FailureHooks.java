@@ -20,7 +20,7 @@ public class FailureHooks {
     private static final Path DIR = Path.of("target", "heal");
 
     private static final String SNAPSHOT_JS = """
-        const TEST_ID = 'data-test-id';
+        const TEST_ID = arguments[0];
         const candidates = [];
 
         function escapeAttribute(value) {
@@ -86,7 +86,7 @@ public class FailureHooks {
 
         // Simplified tree for building a small HTML snippet around the failure.
         // Field values are left out on purpose: they may hold data typed during the test.
-        const KEEP = ['data-test-id', 'type', 'role', 'aria-label', 'placeholder', 'name', 'title'];
+        const KEEP = [TEST_ID, 'type', 'role', 'aria-label', 'placeholder', 'name', 'title'];
         function tree(node) {
           const tag = node.tagName.toLowerCase();
           if (['script', 'style', 'link', 'meta', 'head', 'noscript'].includes(tag)) {
@@ -123,6 +123,26 @@ public class FailureHooks {
 
     private static int scenarioCount = 0;
 
+    /** Attribute that carries the test id: "testIdAttribute" in heal.config.json, data-test-id if absent. */
+    private static final String TEST_ID_ATTRIBUTE = testIdAttribute();
+
+    private static String testIdAttribute() {
+        try {
+            Path file = Path.of("heal.config.json");
+            if (Files.exists(file)) {
+                java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("\"testIdAttribute\"\\s*:\\s*\"([\\w:-]+)\"")
+                    .matcher(Files.readString(file));
+                if (matcher.find()) {
+                    return matcher.group(1);
+                }
+            }
+        } catch (Exception ignored) {
+            // fall through to the default
+        }
+        return "data-test-id";
+    }
+
     @After
     public void afterScenario(Scenario scenario) throws Exception {
         boolean always = "always".equals(System.getProperty("heal.snapshot"));
@@ -130,7 +150,7 @@ public class FailureHooks {
             return;
         }
 
-        java.util.List<String> snapshot = Selenide.executeJavaScript(SNAPSHOT_JS);
+        java.util.List<String> snapshot = Selenide.executeJavaScript(SNAPSHOT_JS, TEST_ID_ATTRIBUTE);
 
         if (always) {
             // One snapshot per scenario, so verify-testids can see every state the run reached.

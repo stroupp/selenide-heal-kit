@@ -1,0 +1,491 @@
+// Heal Kit VS Code extension. Plain JavaScript, no build step, no dependencies.
+//
+// What it does:
+//   1. Registers the kit's MCP server with VS Code, so Copilot agent mode sees the heal_* tools
+//      without a .vscode/mcp.json entry.
+//   2. Shows a panel to enter the machine settings (heal.env) and project settings
+//      (heal.config.json), and to run the kit's checks with one click.
+//
+// Secrets: values of secret fields are written to heal.env and never sent back to the panel; the
+// panel only learns whether a value is stored.
+
+const vscode = require('vscode');
+const cp = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const ENV_FIELDS = [
+  { key: 'HEAL_LLM_ENDPOINT', label: 'Yerel LLM adresi', hint: 'OpenAI uyumlu, sonu /chat/completions' },
+  { key: 'HEAL_LLM_MODEL', label: 'LLM model adı', hint: 'Sunucudaki tam ad. Bilmiyorsanız boş bırakıp "LLM\'i dene" ile listeyi görün.' },
+  { key: 'HEAL_LLM_API_KEY', label: 'LLM API anahtarı', secret: true, hint: 'Varsa' },
+  { key: 'NODE_EXTRA_CA_CERTS', label: 'Kurum kök sertifikası (.pem)', hint: 'LLM sertifika hatası verirse' },
+  { key: 'APP_USERNAME', label: 'Test kullanıcısı', hint: 'Test kodu System.getenv("APP_USERNAME") ile okur' },
+  { key: 'APP_PASSWORD', label: 'Test şifresi', secret: true, hint: 'System.getenv("APP_PASSWORD")' },
+  { key: 'HEAL_UI_ROOT', label: 'React projesinin klasörü', hint: 'UI projesinin kökü' },
+  { key: 'HEAL_JAVA_HOME', label: 'Java 17 klasörü', hint: 'JAVA_HOME zaten 17 ise boş' },
+  { key: 'HEAL_MVN', label: 'mvn.cmd yolu', hint: 'Maven PATH\'te ise ya da mvnw.cmd varsa boş' },
+  { key: 'HEAL_MAVEN_SETTINGS', label: 'Kurumsal settings.xml', hint: '%USERPROFILE%\\.m2\\settings.xml yerindeyse boş' },
+  { key: 'HEAL_CHROMEDRIVER', label: 'chromedriver.exe yolu', hint: 'Selenium sürücüyü kendisi indirebiliyorsa boş' }
+];
+
+const CONFIG_FIELDS = [
+  { key: 'testIdAttribute', label: 'Test-id niteliği', hint: 'data-test-id, data-testid ...', type: 'text' },
+  { key: 'testCommand', label: 'Test komutu', hint: 'Varsayılan .\\run-tests.cmd', type: 'text' },
+  { key: 'tagArgument', label: 'Etiket argümanı', hint: 'Varsayılan -Dcucumber.filter.tags=', type: 'text' },
+  { key: 'javaTestRoot', label: 'Java test klasörü', hint: 'Varsayılan src/test/java', type: 'text' },
+  { key: 'featureRoot', label: 'Feature klasörü', hint: 'Varsayılan src/test/resources', type: 'text' },
+  { key: 'maxHealRuns', label: 'En fazla onarma koşusu', hint: 'Varsayılan 3', type: 'number' },
+  { key: 'snippetChars', label: 'LLM\'e giden parça (karakter)', hint: 'Varsayılan 4000', type: 'number' },
+  { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
+];
+
+const ACTIONS = {
+  doctor: { label: 'Ortamı kontrol et', script: 'doctor.mjs', args: [] },
+  llmTest: { label: 'LLM\'i dene', script: 'llm-test.mjs', args: [] },
+  profile: { label: 'Proje profili', script: 'profil.mjs', args: [] },
+  run: { label: 'Testleri koş (onarmadan)', script: 'heal.mjs', args: [] },
+  report: { label: 'Durum raporu', script: 'rapor.mjs', args: [] },
+  logs: { label: 'Kayıt listesi', script: 'rapor.mjs', args: ['--loglar'] },
+  lastLog: { label: 'Son kayıt', script: 'rapor.mjs', args: ['--log', 'son'] }
+};
+
+let output;
+let panel;
+let mcpChanged;
+let mcpState = 'bilinmiyor';
+
+function activate(context) {
+  output = vscode.window.createOutputChannel('Heal Kit');
+  context.subscriptions.push(output);
+
+  // ---- MCP registration ----
+  mcpChanged = new vscode.EventEmitter();
+  context.subscriptions.push(mcpChanged);
+  if (!vscode.lm || typeof vscode.lm.registerMcpServerDefinitionProvider !== 'function') {
+    mcpState = 'bu VS Code sürümü eklentiden MCP kaydını desteklemiyor; .vscode/mcp.json kullanın';
+  } else {
+    try {
+      context.subscriptions.push(vscode.lm.registerMcpServerDefinitionProvider('healKit.mcp', {
+        onDidChangeMcpServerDefinitions: mcpChanged.event,
+        provideMcpServerDefinitions: () => mcpDefinitions()
+      }));
+      mcpState = mcpDefinitions().length > 0 ? 'kayıtlı (eklenti üzerinden)' : 'kit klasörü bulunamadığı için kayıt yok';
+    } catch (error) {
+      mcpState = `kayıt başarısız: ${error.message}`;
+    }
+  }
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => refresh()));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('healKit')) refresh();
+  }));
+
+  // ---- commands ----
+  context.subscriptions.push(vscode.commands.registerCommand('healKit.openPanel', () => openPanel(context)));
+  for (const [command, action] of [['healKit.doctor', 'doctor'], ['healKit.llmTest', 'llmTest'], ['healKit.report', 'report']]) {
+    context.subscriptions.push(vscode.commands.registerCommand(command, () => {
+      openPanel(context);
+      runAction(action);
+    }));
+  }
+
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
+  status.text = '$(beaker) Heal Kit';
+  status.tooltip = 'Heal Kit panelini aç';
+  status.command = 'healKit.openPanel';
+  status.show();
+  context.subscriptions.push(status);
+
+  output.appendLine(`Heal Kit etkin. kit: ${kitRoot() ?? 'bulunamadı'} | MCP: ${mcpState}`);
+  recordEvent('aktif', `vscode ${vscode.version} mcp=${/^kayıtlı/.test(mcpState) ? 'eklenti' : 'yok'}`);
+}
+
+function deactivate() {}
+
+function refresh() {
+  if (mcpChanged) mcpChanged.fire();
+  if (!/desteklemiyor|başarısız/.test(mcpState)) {
+    mcpState = mcpDefinitions().length > 0 ? 'kayıtlı (eklenti üzerinden)' : 'kit klasörü bulunamadığı için kayıt yok';
+  }
+  if (panel) panel.webview.postMessage({ type: 'state', state: readState() });
+}
+
+// ---------- kit location ----------
+
+function settings() {
+  return vscode.workspace.getConfiguration('healKit');
+}
+
+function isKit(dir) {
+  return fs.existsSync(path.join(dir, 'tools', 'mcp-server.mjs'));
+}
+
+/** The test project that holds the kit: the setting, a workspace folder, or one of its subfolders. */
+function kitRoot() {
+  const configured = settings().get('kitRoot');
+  if (configured && isKit(configured)) return configured;
+  for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    const root = folder.uri.fsPath;
+    if (isKit(root)) return root;
+    try {
+      for (const name of fs.readdirSync(root)) {
+        const child = path.join(root, name);
+        if (!name.startsWith('.') && name !== 'node_modules' && fs.statSync(child).isDirectory() && isKit(child)) return child;
+      }
+    } catch {
+      // unreadable folder: skip
+    }
+  }
+  return undefined;
+}
+
+function kitVersion(root) {
+  try {
+    return /KIT_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(root, 'tools', 'lib.mjs'), 'utf8'))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+function mcpDefinitions() {
+  const root = kitRoot();
+  if (!root || !settings().get('registerMcp')) return [];
+  const env = {};
+  const certificates = readEnv(root).NODE_EXTRA_CA_CERTS;
+  if (certificates) env.NODE_EXTRA_CA_CERTS = certificates; // must be set when node starts
+  const definition = new vscode.McpStdioServerDefinition('Heal Kit', settings().get('nodePath') || 'node',
+    [path.join(root, 'tools', 'mcp-server.mjs')], env, kitVersion(root));
+  definition.cwd = vscode.Uri.file(root);
+  return [definition];
+}
+
+// ---------- heal.env and heal.config.json ----------
+
+function readEnv(root) {
+  const values = {};
+  try {
+    for (const line of fs.readFileSync(path.join(root, 'heal.env'), 'utf8').replace(/^﻿/, '').split(/\r?\n/)) {
+      const match = /^\s*([A-Z_][A-Z0-9_]*)=(.*)$/.exec(line);
+      if (match) values[match[1]] = match[2].trim();
+    }
+  } catch {
+    // no heal.env yet
+  }
+  return values;
+}
+
+/** Updates the given keys in heal.env and keeps every other line as it is. */
+function writeEnv(root, changes) {
+  const file = path.join(root, 'heal.env');
+  const existed = fs.existsSync(file);
+  const lines = existed ? fs.readFileSync(file, 'utf8').replace(/^﻿/, '').split(/\r?\n/) : ['# Makineye özel ayarlar ve şifreler. Git\'e girmez.'];
+  for (const [key, value] of Object.entries(changes)) {
+    const index = lines.findIndex(line => new RegExp(`^\\s*${key}=`).test(line));
+    if (index >= 0) lines[index] = `${key}=${value}`;
+    else lines.push(`${key}=${value}`);
+  }
+  fs.writeFileSync(file, `${lines.join('\r\n').replace(/(\r\n)+$/, '')}\r\n`, 'utf8');
+  if (!existed && process.platform === 'win32' && process.env.USERNAME) {
+    // Only the current user may read the file.
+    cp.execFile('icacls', [file, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:(R,W)`], () => {});
+  }
+}
+
+function readConfig(root) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, 'heal.config.json'), 'utf8').replace(/^﻿/, ''));
+  } catch (error) {
+    return fs.existsSync(path.join(root, 'heal.config.json')) ? { __error: error.message } : {};
+  }
+}
+
+function readState() {
+  const root = kitRoot();
+  if (!root) return { root: null, mcp: mcpState };
+  const env = readEnv(root);
+  const config = readConfig(root);
+  let mcpJson = false;
+  try {
+    mcpJson = /mcp-server\.mjs/.test(fs.readFileSync(path.join(root, '.vscode', 'mcp.json'), 'utf8'));
+  } catch {
+    // no mcp.json
+  }
+  return {
+    root: path.basename(root),
+    version: kitVersion(root) ?? '?',
+    mcp: mcpState,
+    mcpJson,
+    env: ENV_FIELDS.map(field => ({ ...field, value: field.secret ? '' : env[field.key] ?? '', stored: Boolean(env[field.key]) })),
+    config: CONFIG_FIELDS.map(field => ({ ...field, value: Array.isArray(config[field.key]) ? config[field.key].join(', ') : config[field.key] ?? '' })),
+    configError: config.__error,
+    actions: Object.entries(ACTIONS).map(([id, action]) => ({ id, label: action.label }))
+  };
+}
+
+function save(message) {
+  const root = kitRoot();
+  if (!root) return;
+
+  const envChanges = {};
+  for (const field of ENV_FIELDS) {
+    const entry = message.env[field.key];
+    if (!entry) continue;
+    if (field.secret) {
+      if (entry.clear) envChanges[field.key] = '';
+      else if (entry.value) envChanges[field.key] = entry.value; // empty means: keep what is stored
+    } else if (entry.value !== (readEnv(root)[field.key] ?? '')) {
+      envChanges[field.key] = entry.value.trim();
+    }
+  }
+  if (Object.keys(envChanges).length > 0) writeEnv(root, envChanges);
+
+  const config = readConfig(root);
+  const configChanges = [];
+  if (!config.__error) {
+    for (const field of CONFIG_FIELDS) {
+      const raw = String(message.config[field.key] ?? '').trim();
+      const before = JSON.stringify(config[field.key]);
+      if (raw === '') {
+        if (field.type === 'list') config[field.key] = [];
+        else delete config[field.key]; // back to the default
+      } else if (field.type === 'number') {
+        if (Number.isFinite(Number(raw))) config[field.key] = Number(raw);
+      } else if (field.type === 'list') {
+        config[field.key] = raw.split(',').map(item => item.trim()).filter(Boolean);
+      } else {
+        config[field.key] = raw;
+      }
+      if (JSON.stringify(config[field.key]) !== before) configChanges.push(field.key);
+    }
+    if (configChanges.length > 0) fs.writeFileSync(path.join(root, 'heal.config.json'), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  }
+
+  // Key names only; values never leave this function.
+  recordEvent('ayar-kaydedildi', `env: ${Object.keys(envChanges).join(',') || '-'} | config: ${configChanges.join(',') || '-'}`);
+  post({ type: 'saved', text: `Kaydedildi (heal.env: ${Object.keys(envChanges).length} alan, heal.config.json: ${configChanges.length} alan).` });
+  refresh();
+}
+
+// ---------- running kit scripts ----------
+
+function childEnv(root) {
+  const env = { ...process.env };
+  const certificates = readEnv(root).NODE_EXTRA_CA_CERTS;
+  if (certificates) env.NODE_EXTRA_CA_CERTS = certificates;
+  return env;
+}
+
+function recordEvent(status, detail) {
+  const root = kitRoot();
+  if (!root || !fs.existsSync(path.join(root, 'tools', 'olay.mjs'))) return;
+  cp.execFile(settings().get('nodePath') || 'node', [path.join(root, 'tools', 'olay.mjs'), '--tool', 'eklenti', '--status', status, '--detail', detail],
+    { cwd: root }, error => { if (error) output.appendLine(`olay yazılamadı: ${error.message}`); });
+}
+
+let running;
+function runAction(id) {
+  const root = kitRoot();
+  const action = ACTIONS[id];
+  if (!root || !action) return;
+  if (running) {
+    post({ type: 'output', text: '\n(önceki işlem sürüyor, bitmesini bekleyin)\n' });
+    return;
+  }
+  post({ type: 'start', label: action.label });
+  output.appendLine(`\n> ${action.label}`);
+  running = cp.spawn(settings().get('nodePath') || 'node', [path.join(root, 'tools', action.script), ...action.args], { cwd: root, env: childEnv(root) });
+  const forward = chunk => {
+    output.append(String(chunk));
+    post({ type: 'output', text: String(chunk) });
+  };
+  running.stdout.on('data', forward);
+  running.stderr.on('data', forward);
+  running.on('error', error => {
+    running = undefined;
+    post({ type: 'done', code: -1, text: `node çalıştırılamadı: ${error.message}. Ayarlardan healKit.nodePath ile node.exe yolunu verin.` });
+  });
+  running.on('close', code => {
+    running = undefined;
+    post({ type: 'done', code });
+  });
+}
+
+function post(message) {
+  if (panel) panel.webview.postMessage(message);
+}
+
+// ---------- panel ----------
+
+function openPanel(context) {
+  if (panel) {
+    panel.reveal();
+    return;
+  }
+  panel = vscode.window.createWebviewPanel('healKit', 'Heal Kit', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+  panel.onDidDispose(() => { panel = undefined; }, null, context.subscriptions);
+  panel.webview.html = html();
+  panel.webview.onDidReceiveMessage(message => {
+    const root = kitRoot();
+    if (message.type === 'ready') post({ type: 'state', state: readState() });
+    else if (message.type === 'save') save(message);
+    else if (message.type === 'run') runAction(message.id);
+    else if (message.type === 'open' && root) {
+      const file = { config: 'heal.config.json', obstacles: 'engeller.md', setup: 'KURULUM.md' }[message.what];
+      if (file && fs.existsSync(path.join(root, file))) vscode.window.showTextDocument(vscode.Uri.file(path.join(root, file)));
+      if (message.what === 'report') {
+        const report = path.join(root, 'target', 'rapor.html');
+        if (fs.existsSync(report)) vscode.env.openExternal(vscode.Uri.file(report));
+        else post({ type: 'output', text: '\nÖnce "Durum raporu" ile raporu üretin.\n' });
+      }
+    } else if (message.type === 'pickRoot') {
+      vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: 'Kit klasörünü seç' }).then(picked => {
+        if (!picked?.[0]) return;
+        if (!isKit(picked[0].fsPath)) {
+          vscode.window.showWarningMessage('Bu klasörde tools/mcp-server.mjs yok.');
+          return;
+        }
+        settings().update('kitRoot', picked[0].fsPath, vscode.ConfigurationTarget.Global);
+      });
+    }
+  }, null, context.subscriptions);
+}
+
+function html() {
+  const nonce = Array.from({ length: 32 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+  return `<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+<style nonce="${nonce}">
+  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 20px 24px; max-width: 1100px; }
+  h1 { font-size: 1.35em; margin: 18px 0 2px; }
+  h2 { font-size: 1.05em; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--vscode-panel-border); }
+  .meta { opacity: .8; font-size: .92em; line-height: 1.6; }
+  .grid { display: grid; grid-template-columns: 230px 1fr; gap: 6px 12px; align-items: center; }
+  label { font-weight: 600; }
+  .hint { grid-column: 2; opacity: .65; font-size: .85em; margin: -3px 0 4px; }
+  input[type=text], input[type=password], input[type=number] { width: 100%; box-sizing: border-box; padding: 4px 6px; color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: var(--vscode-editor-font-family); }
+  .secret { display: flex; gap: 8px; align-items: center; }
+  .secret label { font-weight: 400; white-space: nowrap; }
+  button { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; padding: 6px 12px; margin: 0 6px 6px 0; cursor: pointer; }
+  button:hover { background: var(--vscode-button-hoverBackground); }
+  button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  button:disabled { opacity: .5; cursor: default; }
+  pre { background: var(--vscode-textCodeBlock-background); padding: 10px; min-height: 120px; max-height: 520px; overflow: auto; white-space: pre-wrap;
+    font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
+  .warn { color: var(--vscode-editorWarning-foreground); }
+  #saved { margin-left: 8px; opacity: .8; }
+</style></head><body>
+<h1>Heal Kit</h1>
+<div class="meta" id="meta">yükleniyor...</div>
+<div id="main" hidden>
+  <h2>Makine ayarları ve şifreler (heal.env)</h2>
+  <div class="grid" id="env"></div>
+  <h2>Proje ayarları (heal.config.json)</h2>
+  <div class="grid" id="config"></div>
+  <p><button id="save">Kaydet</button><button class="secondary" data-open="config">heal.config.json dosyasını aç</button><span id="saved"></span></p>
+  <h2>Dene</h2>
+  <div id="actions"></div>
+  <p><button class="secondary" data-open="report">Raporu tarayıcıda aç (fotoğraf için)</button><button class="secondary" data-open="obstacles">engeller.md</button><button class="secondary" data-open="setup">KURULUM.md</button></p>
+  <h2 id="outputTitle">Çıktı</h2>
+  <pre id="output"></pre>
+</div>
+<p id="noRoot" hidden>Açık çalışma alanında kit bulunamadı (içinde <code>tools/mcp-server.mjs</code> olan klasör). <button id="pick">Kit klasörünü seç</button></p>
+<script nonce="${nonce}">
+  const vscode = acquireVsCodeApi();
+  const byId = id => document.getElementById(id);
+  let state;
+
+  function field(container, item, kind) {
+    const label = document.createElement('label');
+    label.textContent = item.label;
+    label.htmlFor = kind + '-' + item.key;
+    const input = document.createElement('input');
+    input.id = kind + '-' + item.key;
+    input.type = item.secret ? 'password' : item.type === 'number' ? 'number' : 'text';
+    input.value = item.value;
+    input.spellcheck = false;
+    container.appendChild(label);
+    if (item.secret) {
+      input.placeholder = item.stored ? 'kayıtlı (değiştirmek için yazın)' : 'boş';
+      const wrap = document.createElement('div');
+      wrap.className = 'secret';
+      const clear = document.createElement('input');
+      clear.type = 'checkbox';
+      clear.id = 'clear-' + item.key;
+      const clearLabel = document.createElement('label');
+      clearLabel.htmlFor = clear.id;
+      clearLabel.textContent = 'sil';
+      wrap.append(input, clear, clearLabel);
+      container.appendChild(wrap);
+    } else {
+      container.appendChild(input);
+    }
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = item.key + ' · ' + item.hint;
+    container.appendChild(hint);
+  }
+
+  function render() {
+    byId('noRoot').hidden = Boolean(state.root);
+    byId('main').hidden = !state.root;
+    if (!state.root) {
+      byId('meta').textContent = 'MCP: ' + state.mcp;
+      return;
+    }
+    byId('meta').innerHTML = '';
+    const lines = [
+      'Proje: ' + state.root + '  ·  kit ' + state.version,
+      'Copilot MCP: ' + state.mcp + (state.mcpJson && state.mcp.startsWith('kayıtlı') ? '  (.vscode/mcp.json da aynı sunucuyu tanımlıyor; ikisinden biri yeter)' : '')
+    ];
+    if (state.configError) lines.push('heal.config.json okunamadı: ' + state.configError);
+    lines.forEach((text, index) => {
+      const div = document.createElement('div');
+      div.textContent = text;
+      if (index === 2) div.className = 'warn';
+      byId('meta').appendChild(div);
+    });
+    for (const [id, items, kind] of [['env', state.env, 'env'], ['config', state.config, 'config']]) {
+      byId(id).innerHTML = '';
+      items.forEach(item => field(byId(id), item, kind));
+    }
+    byId('actions').innerHTML = '';
+    for (const action of state.actions) {
+      const button = document.createElement('button');
+      button.textContent = action.label;
+      button.dataset.run = action.id;
+      byId('actions').appendChild(button);
+    }
+  }
+
+  document.addEventListener('click', event => {
+    const target = event.target;
+    if (target.dataset.run) vscode.postMessage({ type: 'run', id: target.dataset.run });
+    if (target.dataset.open) vscode.postMessage({ type: 'open', what: target.dataset.open });
+    if (target.id === 'pick') vscode.postMessage({ type: 'pickRoot' });
+    if (target.id === 'save') {
+      const env = {};
+      for (const item of state.env) env[item.key] = { value: byId('env-' + item.key).value, clear: item.secret ? byId('clear-' + item.key).checked : false };
+      const config = {};
+      for (const item of state.config) config[item.key] = byId('config-' + item.key).value;
+      vscode.postMessage({ type: 'save', env, config });
+    }
+  });
+
+  window.addEventListener('message', event => {
+    const message = event.data;
+    if (message.type === 'state') { state = message.state; render(); }
+    if (message.type === 'saved') { byId('saved').textContent = message.text; }
+    if (message.type === 'start') { byId('outputTitle').textContent = 'Çıktı: ' + message.label + ' (çalışıyor...)'; byId('output').textContent = ''; }
+    if (message.type === 'output') { byId('output').textContent += message.text; byId('output').scrollTop = byId('output').scrollHeight; }
+    if (message.type === 'done') {
+      byId('outputTitle').textContent = byId('outputTitle').textContent.replace(' (çalışıyor...)', '') + ' — çıkış kodu ' + message.code;
+      if (message.text) byId('output').textContent += '\\n' + message.text;
+    }
+  });
+  vscode.postMessage({ type: 'ready' });
+</script>
+</body></html>`;
+}
+
+module.exports = { activate, deactivate, _test: { save, readState, readEnv, mcpDefinitions } };

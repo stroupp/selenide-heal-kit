@@ -8,10 +8,12 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { testsRoot } from './lib.mjs';
+import { config, journal, startRun, testsRoot } from './lib.mjs';
 
-const javaRoot = path.join(testsRoot, 'src', 'test', 'java');
-const featureRoot = path.join(testsRoot, 'src', 'test', 'resources');
+startRun('catalog');
+
+const javaRoot = path.join(testsRoot, config().javaTestRoot);
+const featureRoot = path.join(testsRoot, config().featureRoot);
 const javaFiles = walk(javaRoot).filter(file => file.endsWith('.java'));
 
 const steps = [];
@@ -21,7 +23,7 @@ for (const file of javaFiles) {
   for (const match of source.matchAll(/@(Given|When|Then|And|But)\(\s*"((?:[^"\\]|\\.)*)"\s*\)/g)) {
     steps.push({ keyword: match[1], text: match[2], file: rel(file) });
   }
-  if (!/@(Given|When|Then)\(/.test(source) && /(byTestId|\$\(|\$\$\()/.test(source) && !/[\\/]support[\\/]/.test(file)) {
+  if (!/@(Given|When|Then)\(/.test(source) && /(byTestId|\$\(|\$\$\()/.test(source) && !config().ignoreFramesIn.some(part => file.includes(`${path.sep}${part}${path.sep}`))) {
     const methods = [...source.matchAll(/public\s+[\w<>\[\]]+\s+(\w+)\s*\(([^)]*)\)/g)].map(match => `${match[1]}(${match[2].trim()})`);
     pages.push({ file: rel(file), methods });
   }
@@ -37,6 +39,7 @@ for (const page of pages) {
   console.log(`- ${page.file}: ${page.methods.join(', ')}`);
 }
 
+journal({ tool: 'catalog', steps: steps.length, pages: pages.length });
 console.log('\n## Feature dosyaları\n');
 for (const file of walk(featureRoot).filter(name => name.endsWith('.feature'))) {
   const tags = [...new Set(readFileSync(file, 'utf8').match(/@[\w-]+/g) ?? [])];

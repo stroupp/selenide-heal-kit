@@ -16,26 +16,31 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, testsRoot } from './lib.mjs';
+import { config, ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, runLog, startRun, testsRoot } from './lib.mjs';
+import { chat, healMessages, llmConfigured, parseAnswer } from './llm.mjs';
 
 loadEnv();
+startRun('heal');
+const settings = config();
+const ATTR = settings.testIdAttribute;
 const { options, rest } = parseArgs();
 const apply = Boolean(options.apply);
-const maxRuns = Number(options.max) || 3;
+const maxRuns = Number(options.max) || settings.maxHealRuns;
 const testCommand = options.cmd ?? process.env.HEAL_TEST_CMD
-  ?? (existsSync(path.join(testsRoot, 'run-tests.cmd')) ? '.\\run-tests.cmd' : 'mvn -q -B test');
+  ?? (/run-tests\.cmd$/.test(settings.testCommand) && !existsSync(path.join(testsRoot, 'run-tests.cmd')) ? 'mvn -q -B test' : settings.testCommand);
 const testArgs = [
   '-Dheal.snapshot=always',
-  ...(typeof options.tags === 'string' ? [`-Dcucumber.filter.tags=${options.tags}`] : []),
+  ...(typeof options.tags === 'string' ? [`${settings.tagArgument}${options.tags}`] : []),
+  ...settings.extraTestArgs,
   ...rest
 ];
 const commandLine = [testCommand, ...testArgs].join(' ');
-const testSourceRoot = path.join(testsRoot, 'src', 'test', 'java');
+const testSourceRoot = path.join(testsRoot, settings.javaTestRoot);
 
 const INTERACTIVE_TAGS = ['input', 'select', 'textarea', 'button', 'a'];
 const CONTEXT_TAGS = ['label', 'legend', 'h1', 'h2', 'h3', 'h4', 'th', 'summary'];
-const CONFIDENT_SCORE = 0.55;
-const CONFIDENT_MARGIN = 0.15;
+const CONFIDENT_SCORE = settings.confidentScore;
+const CONFIDENT_MARGIN = settings.confidentMargin;
 const KINDS = {
   input: ['input', 'textarea', 'field'],
   button: ['button', 'btn', 'submit'],
@@ -46,6 +51,7 @@ const KINDS = {
 
 // Failures that are not a missing locator. First match wins.
 const FAILURE_KINDS = [
+  ...Object.entries(settings.extraFailureKinds).map(([name, pattern]) => [name, new RegExp(pattern)]),
   ['bagimlilik-indirilemedi', /Could not (resolve dependencies|transfer artifact|find artifact)|Non-resolvable/],
   ['derleme-hatasi', /COMPILATION ERROR|cannot find symbol/],
   ['uygulama-acilmiyor', /ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_TIMED_OUT|ERR_CERT_/],
@@ -63,8 +69,10 @@ const patches = [];
 let status = 'failed';
 let lastOutput = '';
 let runCount = 0;
+let lastFailure;
 let llmCalls = 0;
 let llmUseful = 0;
+const llmNotes = [];
 
 for (let run = 1; run <= maxRuns; run++) {
   runCount = run;
@@ -79,6 +87,7 @@ for (let run = 1; run <= maxRuns; run++) {
   }
 
   const failure = parseFailure(result.output);
+  lastFailure = failure;
   if (!failure) {
     status = FAILURE_KINDS.find(([, pattern]) => pattern.test(result.output))?.[0]
       ?? (/Tests run:/.test(result.output) ? 'bilinmeyen-test-hatasi' : 'test-komutu-calismadi');
@@ -106,6 +115,7 @@ for (let run = 1; run <= maxRuns; run++) {
   say('Adaylar (düşen sayfadaki, bu Page Object\'in henüz kullanmadığı test-id\'ler):');
   ranked.slice(0, 4).forEach(c => say(`- \`${c.testId}\` puan ${c.score.toFixed(2)} (<${c.tag}>${c.label ? `, etiket "${c.label}"` : ''}${c.shadowPath.length ? `, ${c.shadowPath.join(' > ')} içinde` : ''})`));
 
+  runLog(ranked.map(c => `${c.score.toFixed(3)} ${c.testId} <${c.tag}${c.type ? ` type=${c.type}` : ''}> ${c.label ?? c.text ?? ''} [${c.shadowPath.join('>')}]`).join('\n') || '(aday yok)', `Kosu ${run}: aday siralamasi (esik ${CONFIDENT_SCORE}, fark ${CONFIDENT_MARGIN})`);
   let choice = decide(ranked);
   if (!choice) {
     // The rule could not decide: cut out the part of the page where the element should be.
@@ -114,13 +124,13 @@ for (let run = 1; run <= maxRuns; run++) {
       writeFileSync(path.join(healDir, 'snippet.txt'), `${snippet.text}\n`, 'utf8');
       say(`Sayfanın ilgili bölümü çıkarıldı (${snippet.text.length} karakter, komşular: ${snippet.anchors.join(', ') || 'yok'}): target/heal/snippet.txt`);
     }
-    if (process.env.HEAL_LLM_ENDPOINT) {
+    if (llmConfigured()) {
       choice = await askLlm(failure, ranked, source, snippet);
     }
   }
   if (choice?.unlabelled) {
     say(`Aranan eleman sayfada duruyor ama test-id'si yok: ${choice.unlabelled}`);
-    say(`Test onarılamaz; UI'a \`data-test-id="${choice.suggestedTestId}"\` eklenmeli (akışın \`sadece-id\` modu).`);
+    say(`Test onarılamaz; UI'a \`${ATTR}="${choice.suggestedTestId}"\` eklenmeli (akışın \`sadece-id\` modu).`);
     status = 'id-eksik';
     break;
   }
@@ -195,17 +205,24 @@ journal({
   runs: runCount,
   healed: status === 'passed' ? patches.map(patch => `${patch.from}>${patch.to}`) : [],
   llmCalls,
-  llmUseful
+  llmUseful,
+  llm: llmNotes.slice(0, 4),
+  missing: lastFailure?.testId,
+  where: lastFailure?.file ? `${path.basename(lastFailure.file)}:${lastFailure.line}` : undefined
 });
 process.exitCode = status === 'passed' ? 0 : 1;
 
 function runTests() {
+  const started = Date.now();
   const result = spawnSync(commandLine, { cwd: testsRoot, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  return { passed: result.status === 0, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  runLog(`komut: ${commandLine}\ncikis kodu: ${result.status}${result.error ? ` (${result.error.message})` : ''}, sure: ${((Date.now() - started) / 1000).toFixed(1)} sn\n${output}`,
+    `Kosu ${runCount}: test ciktisi (tam)`);
+  return { passed: result.status === 0, output };
 }
 
 function parseFailure(output) {
-  const notFound = /Element not found \{[^}\n]*data-test-id=['"]([^'"\]]+)['"]/.exec(output);
+  const notFound = new RegExp(`Element not found \\{[^}\\n]*${ATTR}=['"]([^'"\\]]+)['"]`).exec(output);
   if (!notFound) {
     return undefined;
   }
@@ -214,7 +231,7 @@ function parseFailure(output) {
   const frames = output.slice(notFound.index).matchAll(/^\s*at ([\w.$]+)\.[\w$<>]+\((\w+\.java):(\d+)\)/gm);
   for (const [, className, , line] of frames) {
     const file = path.join(testSourceRoot, `${className.split('$')[0].replaceAll('.', path.sep)}.java`);
-    if (existsSync(file) && !file.includes(`${path.sep}support${path.sep}`)) {
+    if (existsSync(file) && !settings.ignoreFramesIn.some(part => file.includes(`${path.sep}${part}${path.sep}`))) {
       return { testId: notFound[1], file, line: Number(line) };
     }
   }
@@ -272,13 +289,13 @@ function buildSnippet(failure, source) {
   const treeFile = path.join(healDir, 'failed-tree.json');
   if (!existsSync(treeFile)) return undefined;
   const root = JSON.parse(readFileSync(treeFile, 'utf8'));
-  const budget = Number(process.env.HEAL_SNIPPET_CHARS) || 4000;
+  const budget = Number(process.env.HEAL_SNIPPET_CHARS) || settings.snippetChars;
 
   const parent = new Map();
   const byId = new Map();
   (function index(node, above) {
     parent.set(node, above);
-    if (node.a['data-test-id']) byId.set(node.a['data-test-id'], node);
+    if (node.a[ATTR]) byId.set(node.a[ATTR], node);
     node.c.forEach(child => index(child, node));
   })(root, undefined);
 
@@ -312,12 +329,12 @@ function buildSnippet(failure, source) {
   }
 
   const refs = new Map();
-  const worthKeeping = node => isInteractive(node) || node.a['data-test-id'] || CONTEXT_TAGS.includes(node.t) || node.c.some(worthKeeping);
+  const worthKeeping = node => isInteractive(node) || node.a[ATTR] || CONTEXT_TAGS.includes(node.t) || node.c.some(worthKeeping);
   const render = (node, depth, prune) => {
     if (prune && !worthKeeping(node)) return [];
     if (node.t === 'option') return [];
     const attributes = Object.entries(node.a).map(([name, value]) => `${name}="${value}"`);
-    if (isInteractive(node) && !node.a['data-test-id']) {
+    if (isInteractive(node) && !node.a[ATTR]) {
       const ref = [...refs].find(([, known]) => known === node)?.[0] ?? `e${refs.size + 1}`;
       refs.set(ref, node);
       attributes.push(`ref="${ref}"`);
@@ -348,49 +365,41 @@ async function askLlm(failure, ranked, source, snippet) {
   const lines = source.split('\n');
   const context = lines.slice(Math.max(0, failure.line - 8), failure.line + 4).join('\n');
   const allowed = ranked.slice(0, 15).map(({ testId, tag, type, label, placeholder, text, shadowPath }) => ({ testId, tag, type, label, placeholder, text, shadowPath }));
-  const body = {
-    model: process.env.HEAL_LLM_MODEL ?? 'default',
-    temperature: 0,
-    messages: [
-      {
-        role: 'system',
-        content: 'You repair a broken UI test locator. A test looked for an element by data-test-id and did not find it. '
-          + 'Decide which element on the page is the one the test meant. Answer only JSON: {"testId": string|null, "ref": string|null, "reason": string}. '
-          + 'If the element now has a different data-test-id, return that testId; it must be one of the candidates. '
-          + 'If the element is on the page but has no data-test-id, return its ref (e1, e2...) from the page snippet. '
-          + 'If nothing clearly fits, return both as null. Never invent an id or a selector.'
-      },
-      {
-        role: 'user',
-        content: `Missing test id: ${failure.testId}\n\nPage Object code around the failing line:\n${context}\n\n`
-          + `Candidates (test ids on the page that this Page Object does not use yet):\n${JSON.stringify(allowed, null, 1)}\n\n`
-          + `Page snippet around the neighbouring elements (indented outline; elements without a test id carry a ref):\n${snippet?.text ?? 'not available'}`
-      }
-    ]
-  };
-  const headers = { 'Content-Type': 'application/json' };
-  if (process.env.HEAL_LLM_API_KEY) {
-    headers.Authorization = `Bearer ${process.env.HEAL_LLM_API_KEY}`;
-  }
+  const messages = healMessages({ missingId: failure.testId, codeContext: context, candidates: allowed, snippet: snippet?.text });
 
-  try {
-    const response = await fetch(process.env.HEAL_LLM_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) });
-    const content = (await response.json()).choices?.[0]?.message?.content ?? '';
-    const answer = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1));
-    if (allowed.some(c => c.testId === answer.testId)) {
-      say(`LLM gerekçesi: ${answer.reason}`);
-      llmUseful++;
-      return { testId: answer.testId, by: 'LLM, sayfadaki adaylar arasından' };
-    }
-    if (snippet?.refs.has(answer.ref)) {
-      say(`LLM gerekçesi: ${answer.reason}`);
-      llmUseful++;
-      return { unlabelled: describe(snippet.refs.get(answer.ref)), suggestedTestId: failure.testId };
-    }
-    say(`LLM geçerli bir aday seçmedi (testId: ${JSON.stringify(answer.testId)}, ref: ${JSON.stringify(answer.ref)}).`);
-  } catch (error) {
-    say(`LLM çağrısı başarısız: ${error.message}`);
+  // The run log gets everything except the Page Object code, which must stay in the project.
+  const result = await chat(messages, {
+    title: 'Kosu ' + runCount + ': LLM',
+    logRequest: [
+      'eksik id: ' + failure.testId,
+      'kod baglami: ' + context.split('\n').length + ' satir (kayda alinmaz)',
+      'adaylar: ' + (allowed.map(c => c.testId).join(', ') || 'yok'),
+      'sayfa parcasi (' + (snippet?.text.length ?? 0) + ' karakter):',
+      snippet?.text ?? 'yok'
+    ].join('\n')
+  });
+  if (!result.ok) {
+    say('LLM çağrısı başarısız: ' + (result.hint ?? 'HTTP ' + result.status) + ' (' + result.ms + ' ms)');
+    llmNotes.push('hata: ' + (result.hint ?? result.status));
+    return undefined;
   }
+  const { json: answer, wrapping, problem } = parseAnswer(result.content);
+  llmNotes.push(result.ms + 'ms' + (wrapping.length ? ' sarma=' + wrapping.join('+') : '') + (problem ? ' ' + problem : ''));
+  if (!answer) {
+    say('LLM cevabı kullanılamadı: ' + problem + ' (' + result.ms + ' ms).');
+    return undefined;
+  }
+  if (allowed.some(c => c.testId === answer.testId)) {
+    say('LLM gerekçesi: ' + answer.reason);
+    llmUseful++;
+    return { testId: answer.testId, by: 'LLM, sayfadaki adaylar arasından' };
+  }
+  if (snippet?.refs.has(answer.ref)) {
+    say('LLM gerekçesi: ' + answer.reason);
+    llmUseful++;
+    return { unlabelled: describe(snippet.refs.get(answer.ref)), suggestedTestId: failure.testId };
+  }
+  say('LLM geçerli bir aday seçmedi (testId: ' + JSON.stringify(answer.testId) + ', ref: ' + JSON.stringify(answer.ref) + ').');
   return undefined;
 }
 

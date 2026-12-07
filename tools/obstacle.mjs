@@ -2,7 +2,9 @@
 // Adds an obstacle record by hand (used by Copilot when it gives up on a step).
 //
 //   node tools/obstacle.mjs --step 5 --kind derleme-hatasi --detail "..." [--tried "..."] [--command "..."]
-import { parseArgs, recordObstacle } from './lib.mjs';
+import { parseArgs, recordObstacle, startRun } from './lib.mjs';
+
+startRun('engel');
 
 const { options } = parseArgs();
 if (!options.step || !options.kind || !options.detail) {

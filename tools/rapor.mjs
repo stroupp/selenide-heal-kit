@@ -3,6 +3,11 @@
 //
 //   node tools/rapor.mjs                 one-screen summary: environment, what works, what is stuck
 //   node tools/rapor.mjs --engel E07     one obstacle in full
+//   node tools/rapor.mjs --loglar        list of the detailed run logs (R0001, R0002...)
+//   node tools/rapor.mjs --log R0012     one run log, paged; "son" means the newest
+//        [--sayfa 3]                     print only that page (default: the last one)
+//        [--ara metin]                   only the lines that contain the text
+//        [--ham]                         keep framework stack frames (dropped by default)
 //   node tools/rapor.mjs --not "metin"   add a note of your own to the journal
 //   node tools/rapor.mjs --sifirla       start a new journal (the old one is kept with a date suffix)
 //
@@ -11,9 +16,9 @@
 // It contains no source code, hosts, paths or field values. It is also written to target/rapor.html
 // with a large font; open that file in a browser and photograph each page.
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ensureDir, journal, journalFile, KIT_VERSION, obstacleFile, parseArgs, stamp, testsRoot } from './lib.mjs';
+import { compareWithManifest, configOverrides, configProblem, ensureDir, journal, journalFile, KIT_VERSION, logDir, obstacleFile, parseArgs, stamp, testsRoot } from './lib.mjs';
 
 const WIDTH = 96;
 const PAGE = 38;
@@ -34,15 +39,36 @@ const events = existsSync(journalFile)
   ? readFileSync(journalFile, 'utf8').split('\n').filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return undefined; } }).filter(Boolean)
   : [];
 
-const lines = typeof options.engel === 'string' ? obstacleDetail(options.engel.toUpperCase()) : summary();
+let title = 'HEAL RAPOR';
+let onlyPage;
+let lines;
+if (options.loglar) {
+  lines = logList();
+} else if (options.log) {
+  const found = findLog(options.log === true ? 'son' : String(options.log));
+  if (!found) {
+    console.log('Kayit bulunamadi. Liste: node tools/rapor.mjs --loglar');
+    process.exit(1);
+  }
+  title = 'LOG ' + found.name.replace(/\.log$/, '');
+  lines = logLines(found.file);
+  onlyPage = Number(options.sayfa) || 'son';
+} else {
+  lines = typeof options.engel === 'string' ? obstacleDetail(options.engel.toUpperCase()) : summary();
+}
 const pages = [];
 for (let i = 0; i < lines.length; i += PAGE - 1) pages.push(lines.slice(i, i + PAGE - 1));
+if (pages.length === 0) pages.push(['(bos)']);
 const output = pages.map((page, index) => [
-  `HEAL RAPOR  kit ${KIT_VERSION}  ${stamp()}  olay:${events.length}  SAYFA ${index + 1}/${pages.length}`,
+  title + '  kit ' + KIT_VERSION + '  ' + stamp() + '  olay:' + events.length + '  SAYFA ' + (index + 1) + '/' + pages.length,
   ...page
 ]);
 
-console.log(output.map(page => page.join('\n')).join(`\n${'='.repeat(WIDTH)}\n`));
+const shown = onlyPage === undefined ? output : [output[Math.min(output.length, onlyPage === 'son' ? output.length : onlyPage) - 1]];
+console.log(shown.map(page => page.join('\n')).join('\n' + '='.repeat(WIDTH) + '\n'));
+if (onlyPage !== undefined && output.length > 1) {
+  console.log('\n(' + output.length + ' sayfa var; baska sayfa: --sayfa N, satir suzme: --ara metin)');
+}
 writeHtml(output);
 
 // ---------- summary ----------
@@ -68,6 +94,34 @@ function summary() {
     }
   }
 
+  // What was adapted on this machine: settings that differ from the defaults, and edited kit files.
+  const overrides = configOverrides();
+  const integrity = compareWithManifest();
+  out.push('== UYARLAMA ==');
+  if (configProblem()) out.push('  ! heal.config.json okunamadi: ' + configProblem());
+  out.push(...wrap('ayar (varsayilandan farkli): ' + (overrides.map(([key, value]) => key + '=' + JSON.stringify(value)).join(' | ') || 'yok'), WIDTH));
+  if (!integrity) {
+    out.push('kit dosyalari: manifest.json yok, karsilastirilamadi');
+  } else {
+    const touched = integrity.changed.length + integrity.missing.length + integrity.extra.length;
+    out.push('kit dosyalari: ' + (touched === 0 ? 'yayindaki ile ayni' : integrity.changed.length + ' degismis, ' + integrity.missing.length + ' eksik, ' + integrity.extra.length + ' ek') + (integrity.kit !== KIT_VERSION ? ' (manifest surumu ' + integrity.kit + ')' : ''));
+    for (const item of integrity.changed.slice(0, 8)) out.push(('  ~ ' + item.file + ' +' + item.added + ' -' + item.removed + (item.originalLines ? ' eski satir ' + item.originalLines : '')).slice(0, WIDTH));
+    if (integrity.missing.length) out.push(...wrap('  eksik: ' + integrity.missing.join(', '), WIDTH).slice(0, 2));
+    if (integrity.extra.length) out.push(...wrap('  ek: ' + integrity.extra.join(', '), WIDTH).slice(0, 2));
+  }
+
+  const profile = of('profil').at(-1);
+  out.push('== PROJE PROFILI ==' + (profile ? ' (' + short(profile.t) + ')' : ''));
+  if (!profile) out.push('cikarilmamis: node tools/profil.mjs');
+  else out.push(...wrapCells(Object.entries(profile.facts).map(([name, value]) => name + '=' + value)));
+
+  const llmTest = of('llm-test').at(-1);
+  if (llmTest) {
+    out.push('== LLM TESTI == (' + short(llmTest.t) + ')');
+    out.push(('sonuc=' + llmTest.status + ' | vaka=' + (llmTest.cases ?? '-') + ' | ping=' + llmTest.ping + ' | ort=' + (llmTest.avgMs ?? '-') + 'ms | model listesi=' + (llmTest.models ?? 0)
+      + ' | sarma=' + ((llmTest.wrapping ?? []).join('+') || 'yok') + (llmTest.reasoningField ? ' | dusunme alani var' : '')).slice(0, WIDTH));
+  }
+
   // Flow steps: how often each ran, how often it ended well, and the last outcome.
   out.push('== ADIMLAR ==        calisti / iyi   son sonuc');
   const row = (label, list, good, last) => {
@@ -76,7 +130,7 @@ function summary() {
   };
   out.push(row('1 DENETIM (audit)', of('audit'), () => true, e => `${e.page}: eleman=${e.total} eksik=${e.missing} adsiz=${e.unnamed} mod=${e.mode}`));
   out.push(row('3 ID UYGULA (apply)', of('apply'), e => e.inserted > 0, e => `${e.page}: +${e.inserted} id, atlanan=${e.skipped}`));
-  out.push(row('6 KOS-ONAR (heal)', of('heal'), e => e.status === 'passed', e => `${e.tags}: ${e.status} (${e.runs} kosu)`));
+  out.push(row('6 KOS-ONAR (heal)', of('heal'), e => e.status === 'passed', e => `${e.tags}: ${e.status} (${e.runs} kosu)${e.missing ? ` id=${e.missing}` : ''}${e.where ? ` ${e.where}` : ''}`));
   out.push(row('7 DOGRULA (verify)', of('verify'), e => e.found === e.expected, e => `${e.page}: ${e.found}/${e.expected} id DOM'da${e.missing?.length ? ` eksik: ${e.missing.slice(0, 2).join(',')}` : ''}`));
 
   const heals = of('heal');
@@ -90,6 +144,8 @@ function summary() {
     const llmUseful = heals.reduce((sum, heal) => sum + (heal.llmUseful ?? 0), 0);
     out.push(`onarilan locator: ${healed.length} | LLM cagrisi: ${llmCalls}, ise yarayan: ${llmUseful}`);
     for (const pair of healed.slice(-3)) out.push(`  ${pair.replace('>', ' -> ')}`);
+    const llmNotes = heals.flatMap(heal => heal.llm ?? []).slice(-3);
+    if (llmNotes.length) out.push(`  LLM: ${llmNotes.join(' ; ')}`.slice(0, WIDTH));
   }
 
   // Obstacles, newest first.
@@ -109,8 +165,9 @@ function summary() {
   }
 
   out.push('== SON OLAYLAR ==');
-  for (const event of events.filter(event => event.tool !== 'not').slice(-8)) {
-    out.push(`${short(event.t)} ${String(event.tool).padEnd(7)} ${eventLine(event)}`.slice(0, WIDTH));
+  out.push('(ayrinti: node tools/rapor.mjs --log R....)');
+  for (const event of events.filter(event => event.tool !== 'not').slice(-10)) {
+    out.push(`${short(event.t)} ${String(event.run ?? '').padEnd(5)} ${String(event.tool).padEnd(8)} ${eventLine(event)}`.slice(0, WIDTH));
   }
   if (events.length === 0) out.push('gunluk bos');
   return out.map(ascii);
@@ -124,7 +181,13 @@ function eventLine(event) {
     case 'heal': return `${event.tags} ${event.status}${event.healed?.length ? ` onarilan=${event.healed.length}` : ''}`;
     case 'verify': return `${event.page} ${event.found}/${event.expected}`;
     case 'engel': return `${event.id} ${event.kind}`;
-    default: return '';
+    case 'llm-test': return `${event.status} ${event.cases ?? ''}`;
+    case 'profil': return 'cikarildi';
+    case 'mcp': return `${event.call} kod=${event.code} ${event.ms}ms`;
+    case 'catalog': return `step=${event.steps} page=${event.pages}`;
+    case 'eklenti': return `${event.status} ${event.detail ?? ''}`;
+    case 'betik-hatasi': return event.gist ?? '';
+    default: return [event.status, event.detail ?? event.gist].filter(Boolean).join(' ');
   }
 }
 
@@ -139,6 +202,47 @@ function obstacleDetail(id) {
     .filter(line => !/^\s*at \?\./.test(line) && !/^Capabilities \{|^Session ID:|^Command: \[/.test(line))
     .flatMap(line => wrap(ascii(line.replace(/^## /, '')), WIDTH))
     .slice(0, 110);
+}
+
+// ---------- detailed run logs ----------
+
+function logFiles() {
+  if (!existsSync(logDir)) return [];
+  return readdirSync(logDir).filter(name => /^R\d+-.*\.log$/.test(name)).sort();
+}
+
+function findLog(id) {
+  const names = logFiles();
+  const name = id.toLowerCase() === 'son' ? names.at(-1) : names.find(candidate => candidate.toUpperCase().startsWith(id.toUpperCase() + '-'));
+  return name ? { name, file: path.join(logDir, name) } : undefined;
+}
+
+function logList() {
+  const out = ['== KAYITLAR ==  (ac: node tools/rapor.mjs --log R....)'];
+  for (const name of logFiles().slice(-60).reverse()) {
+    const file = path.join(logDir, name);
+    const text = readFileSync(file, 'utf8');
+    const end = /# bitti: cikis kodu (\S+), sure (\S+)/.exec(text);
+    const started = /^# \S+ \S+ \| ([\d-]+ [\d:]+)/.exec(text)?.[1] ?? '';
+    out.push((name.replace(/\.log$/, '').padEnd(18) + ' ' + started.slice(5) + '  ' + String(Math.ceil(statSync(file).size / 1024)).padStart(5) + ' KB  '
+      + String(text.split('\n').length).padStart(6) + ' satir  ' + (end ? 'kod ' + end[1] + ', ' + end[2] + ' sn' : 'bitmemis')).slice(0, WIDTH));
+  }
+  if (out.length === 1) out.push('kayit yok');
+  return out;
+}
+
+function logLines(file) {
+  let raw = readFileSync(file, 'utf8').split(/\r?\n/);
+  if (!options.ham) {
+    // Framework stack frames and Maven boilerplate say nothing about the project; drop them.
+    raw = raw.filter(line => !/^\s*at (org\.|java\.|jdk\.|io\.cucumber|com\.codeborne|sun\.|com\.sun\.|\?\.)/.test(line)
+      && !/Re-run Maven|\[Help 1\]|For more information|cwiki\.apache|For documentation on this error|^(Build|Driver|System) info:|^\s*\.\.\. \d+ more/.test(line));
+  }
+  if (typeof options.ara === 'string') {
+    const needle = options.ara.toLowerCase();
+    raw = raw.map((line, index) => [index + 1, line]).filter(([, line]) => line.toLowerCase().includes(needle)).map(([number, line]) => number + ': ' + line);
+  }
+  return raw.filter((line, index) => line.trim() || raw[index - 1]?.trim()).flatMap(line => wrap(ascii(line), WIDTH));
 }
 
 // ---------- formatting ----------

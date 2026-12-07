@@ -121,3 +121,7 @@ eleman hiçbir senaryoda görünmüyorsa kullanıcıya bildir.
 Elle yapılan ya da kullanıcının söylediği önemli bir şey varsa (örneğin "giriş OTP istiyor") günlüğe
 not düş: `node tools/rapor.mjs --not "..."` (MCP aracı: `heal_note`). Son olarak durum raporunu
 üret ve çıktısını göster: `node tools/rapor.mjs` (MCP aracı: `heal_report`).
+
+Bir adım beklenmedik biçimde bittiyse o çalışmanın kaydına bak: `heal_log` aracı, `run: "son"`
+(terminalde `node tools/rapor.mjs --log son`). Kayıtta testin tam çıktısı, aday sıralaması ve LLM
+cevabı vardır.

@@ -9,7 +9,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
-import { testsRoot } from './lib.mjs';
+import { journal, KIT_VERSION, testsRoot } from './lib.mjs';
 
 const text = description => ({ type: 'string', description });
 
@@ -22,7 +22,7 @@ const TOOLS = [
   },
   {
     name: 'heal_audit_testids',
-    description: 'Scan one React page file and the local components it imports. Lists the elements a test would touch, which already have data-test-id, which are missing, proposes ids as <page>-<what>-<kind>, recommends a flow mode, and writes target/flow/testid-plan.json. Changes nothing.',
+    description: 'Scan one React page file and the local components it imports. Lists the elements a test would touch, which already have a test id, which are missing, proposes ids as <page>-<what>-<kind>, recommends a flow mode, and writes target/flow/testid-plan.json. Changes nothing.',
     properties: {
       entry: text('Page file, absolute or relative to the UI project root.'),
       page: text('Page name used as the test id prefix, for example "cards".'),
@@ -77,6 +77,30 @@ const TOOLS = [
     command: input => ['rapor.mjs', ...(input.obstacle ? ['--engel', input.obstacle] : [])]
   },
   {
+    name: 'heal_log',
+    description: 'Show the detailed log of one run (full test output, candidate ranking, LLM request and answer). Every tool call writes one; ids look like R0012 and are listed in the status report. Without a run id it lists the logs.',
+    properties: {
+      run: text('Run id such as "R0012", or "son" for the newest. Omit to list the logs.'),
+      page: { type: 'number', description: 'Page of the log. Default: the last page.' },
+      search: text('Only lines containing this text.')
+    },
+    command: input => (input.run
+      ? ['rapor.mjs', '--log', input.run, ...(input.page ? ['--sayfa', String(input.page)] : []), ...(input.search ? ['--ara', input.search] : [])]
+      : ['rapor.mjs', '--loglar'])
+  },
+  {
+    name: 'heal_llm_test',
+    description: 'Try the local LLM with three made-up heal cases: checks the connection, the model list, whether the answers are right, how the model wraps its answer and how long it takes. Sends nothing from the project.',
+    properties: {},
+    command: () => ['llm-test.mjs']
+  },
+  {
+    name: 'heal_profile',
+    description: 'Describe the shape of the test project and the UI project in numbers (runner, locator styles, test id attributes in use, open or closed shadow roots, remote browser). Contains no code or names from the project. Run once after setup and after larger changes.',
+    properties: {},
+    command: () => ['profil.mjs']
+  },
+  {
     name: 'heal_note',
     description: 'Add a short note to the journal: a decision, something the user said about the environment, or a step that was done by hand. Notes appear in the status report. No source code, hosts or personal data.',
     properties: { text: text('The note, one or two sentences.') },
@@ -105,13 +129,14 @@ async function handle(message) {
   if (id === undefined) return; // notification: nothing to answer
 
   if (method === 'initialize') {
+    journal({ tool: 'mcp', call: 'baglandi', code: 0, ms: 0, detail: String(params?.clientInfo?.name ?? '').slice(0, 40) });
     send({
       jsonrpc: '2.0',
       id,
       result: {
         protocolVersion: params?.protocolVersion ?? '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'heal', version: '0.1.0' },
+        serverInfo: { name: 'heal', version: KIT_VERSION },
         instructions: 'Tools for writing and healing Selenide + Cucumber UI tests for React pages in a micro UI shell. Follow the steps in .github/prompts/sayfa-testi-yaz.prompt.md. Never read or print heal.env.'
       }
     });
@@ -137,7 +162,11 @@ async function handle(message) {
       send({ jsonrpc: '2.0', id, error: { code: -32602, message: tool ? `Missing arguments: ${missing.join(', ')}` : `Unknown tool: ${params?.name}` } });
       return;
     }
+    const started = Date.now();
     const { code, output } = await runScript(tool.command(input).map(String));
+    if (!['heal_report', 'heal_log', 'heal_note'].includes(tool.name)) {
+      journal({ tool: 'mcp', call: tool.name.replace(/^heal_/, ''), code, ms: Date.now() - started });
+    }
     send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: output || '(no output)' }], isError: code !== 0 } });
   } else {
     send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });

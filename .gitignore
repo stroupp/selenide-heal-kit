@@ -3,3 +3,4 @@ target/
 build/
 heal.env
 heal-gunluk.jsonl
+heal-logs/

@@ -1,0 +1,44 @@
+{
+  "name": "heal-kit",
+  "displayName": "Heal Kit",
+  "description": "Selenide + Cucumber test akışı için ayar paneli, yerel LLM denemesi ve Copilot'a otomatik MCP kaydı.",
+  "version": "0.3.0",
+  "publisher": "stroupp",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/stroupp/selenide-heal-kit" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Testing", "Other"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "healKit.openPanel", "title": "Heal Kit: Paneli aç" },
+      { "command": "healKit.doctor", "title": "Heal Kit: Ortamı kontrol et" },
+      { "command": "healKit.llmTest", "title": "Heal Kit: Yerel LLM'i dene" },
+      { "command": "healKit.report", "title": "Heal Kit: Durum raporu" }
+    ],
+    "configuration": {
+      "title": "Heal Kit",
+      "properties": {
+        "healKit.kitRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Kit'in durduğu test projesinin klasörü (içinde tools/mcp-server.mjs olan). Boşsa açık çalışma alanında aranır."
+        },
+        "healKit.nodePath": {
+          "type": "string",
+          "default": "node",
+          "description": "node.exe yolu. PATH'te ise 'node' yeterlidir."
+        },
+        "healKit.registerMcp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Kit'in MCP sunucusunu Copilot'a otomatik tanıt. Kapalıysa .vscode/mcp.json kullanılır."
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      { "id": "healKit.mcp", "label": "Heal Kit" }
+    ]
+  }
+}

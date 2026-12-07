@@ -11,10 +11,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { envFile, journal, loadEnv, parseArgs, testsRoot } from './lib.mjs';
+import { config, configFile, configOverrides, configProblem, envFile, journal, loadEnv, parseArgs, runLog, startRun, testsRoot } from './lib.mjs';
+import { chat, listModels } from './llm.mjs';
 
 const { options } = parseArgs();
 const envKeys = loadEnv();
+startRun('doctor');
+const kitConfig = config();
 const env = process.env;
 const results = [];
 const SECRET = /KEY|PASSWORD|TOKEN|SECRET/;
@@ -25,7 +28,9 @@ function check(name, state, detail, fix) {
 
 function run(command, args = []) {
   const result = spawnSync([command, ...args].join(' '), { encoding: 'utf8', shell: true, cwd: testsRoot, timeout: options.run ? 900000 : 60000 });
-  return { ok: result.status === 0, text: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim() };
+  const text = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
+  runLog(`cikis kodu: ${result.status}${result.error ? ` (${result.error.message})` : ''}\n${text}`, `komut: ${[command, ...args].join(' ')}`);
+  return { ok: result.status === 0, text };
 }
 
 function quote(value) {
@@ -110,13 +115,29 @@ if (existsSync(pomFile)) {
   check('pom.xml', 'fail', 'bulunamadı', 'tools/ ve .github/ klasörlerini test projesinin köküne (pom.xml\'in yanına) kopyalayın.');
 }
 
-const javaFiles = walk(path.join(testsRoot, 'src', 'test', 'java'));
+const javaFiles = walk(path.join(testsRoot, kitConfig.javaTestRoot));
 const hook = javaFiles.find(file => /failed-candidates\.json/.test(safeRead(file)));
 const helper = javaFiles.find(file => /shadowDeepCss/.test(safeRead(file)) && /byTestId/.test(safeRead(file)));
 check('Hata hook\'u', hook ? 'ok' : 'fail', hook ? rel(hook) : 'failed-candidates.json yazan bir hook yok',
   'hooks/FailureHooks.java dosyasını test projesine kopyalayın; paket adını ve Cucumber glue yolunu projeye göre düzeltin.');
 check('Shell yardımcısı', helper ? 'ok' : 'fail', helper ? rel(helper) : 'byTestId yardımcısı yok',
   'support/Shell.java dosyasını test projesine kopyalayın; paket adını projeye göre düzeltin.');
+
+// ---------- heal.config.json ----------
+if (configProblem()) {
+  check('heal.config.json', 'fail', `okunamadı: ${configProblem()}`, 'Dosya geçerli JSON olmalı (çift tırnak, sonda virgül yok, ters bölü çift yazılır).');
+} else if (!existsSync(configFile)) {
+  check('heal.config.json', 'warn', 'yok; varsayılan ayarlar kullanılıyor', 'Projeye özel ayar gerekiyorsa kitteki heal.config.json dosyasını proje köküne kopyalayın.');
+} else {
+  const changed = configOverrides().map(([key]) => key);
+  check('heal.config.json', 'ok', changed.length ? `varsayılandan farklı: ${changed.join(', ')}` : 'varsayılan ayarlar');
+  const javaAttribute = javaFiles.map(file => /"testIdAttribute"|data-test-id|data-testid/.exec(safeRead(file))).some(Boolean);
+  if (kitConfig.testIdAttribute !== 'data-test-id' && helper && !/testIdAttribute/.test(safeRead(helper))) {
+    check('Test-id niteliği', 'fail', `ayar ${kitConfig.testIdAttribute} diyor ama Shell yardımcısı ayar dosyasını okumuyor`, 'Kitteki güncel Shell.java ve FailureHooks.java dosyalarını kullanın; ikisi de niteliği heal.config.json dosyasından okur.');
+  } else if (!javaAttribute) {
+    check('Test-id niteliği', 'warn', 'Java yardımcılarında test-id niteliği görülmedi');
+  }
+}
 
 // ---------- heal.env ----------
 if (existsSync(envFile)) {
@@ -132,47 +153,25 @@ if (env.HEAL_UI_ROOT) {
 if (!env.HEAL_LLM_ENDPOINT) {
   check('Yerel LLM', 'warn', 'HEAL_LLM_ENDPOINT boş; healer yalnızca kuralla çalışır', 'İsteğe bağlı. Kullanmak için ayarla.cmd ile adresi ve anahtarı girin.');
 } else {
-  const headers = { 'Content-Type': 'application/json' };
-  if (env.HEAL_LLM_API_KEY) headers.Authorization = `Bearer ${env.HEAL_LLM_API_KEY}`;
-  const tlsHint = 'Sertifika hatasıysa kurum kök sertifikasının .pem dosyasını NODE_EXTRA_CA_CERTS ortam değişkeniyle gösterin. 401/403 ise anahtarı, 404 ise adresin sonunu (/chat/completions) kontrol edin.';
-
-  let models = [];
-  try {
-    const response = await fetch(env.HEAL_LLM_ENDPOINT.replace(/\/chat\/completions\/?$/, '/models'), { headers, signal: AbortSignal.timeout(10000) });
-    if (response.ok) models = ((await response.json()).data ?? []).map(model => model.id).filter(Boolean);
-  } catch {
-    // The model list is optional; the chat call below is the real test.
-  }
+  const tlsHint = 'Ayrıntılı deneme: node tools/llm-test.mjs. Sertifika hatasıysa kurum kök sertifikasının .pem dosyasını NODE_EXTRA_CA_CERTS ile gösterin. 401/403 ise anahtarı, 404 ise adresin sonunu (/chat/completions) kontrol edin.';
+  const { models } = await listModels();
   if (models.length > 0) {
     const known = !env.HEAL_LLM_MODEL || models.includes(env.HEAL_LLM_MODEL);
-    check('LLM modelleri', known ? 'ok' : 'fail', `sunucudaki adlar: ${models.slice(0, 12).join(', ')}`,
-      `HEAL_LLM_MODEL (${env.HEAL_LLM_MODEL}) bu listede yok; listeden birini yazın.`);
+    check('LLM modelleri', known ? 'ok' : 'fail', 'sunucudaki adlar: ' + models.slice(0, 12).join(', '),
+      'HEAL_LLM_MODEL (' + env.HEAL_LLM_MODEL + ') bu listede yok; listeden birini yazın.');
   }
-
-  try {
-    const response = await fetch(env.HEAL_LLM_ENDPOINT, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(60000),
-      body: JSON.stringify({ model: env.HEAL_LLM_MODEL ?? 'default', temperature: 0, max_tokens: 20, messages: [{ role: 'user', content: 'Reply with the single word: ok' }] })
-    });
-    const text = await response.text();
-    let content;
-    try { content = JSON.parse(text).choices?.[0]?.message?.content; } catch { /* not JSON */ }
-    if (response.ok && typeof content === 'string') {
-      check('Yerel LLM', 'ok', `cevap verdi (model: ${env.HEAL_LLM_MODEL ?? 'varsayılan'})`);
-    } else {
-      check('Yerel LLM', 'fail', `HTTP ${response.status}: ${text.slice(0, 160).replace(/\s+/g, ' ')}`, tlsHint);
-    }
-  } catch (error) {
-    check('Yerel LLM', 'fail', `bağlanılamadı: ${error.cause?.code ?? error.cause?.message ?? error.message}`, tlsHint);
+  const ping = await chat([{ role: 'user', content: 'Reply with the single word: ok' }], { maxTokens: 20, timeoutMs: 60000, title: 'LLM ping' });
+  if (ping.ok) {
+    check('Yerel LLM', 'ok', 'cevap verdi, ' + ping.ms + ' ms (model: ' + (env.HEAL_LLM_MODEL ?? 'varsayılan') + ')');
+  } else {
+    check('Yerel LLM', 'fail', ping.hint ?? ('HTTP ' + ping.status + ': ' + ping.raw.slice(0, 120)), tlsHint);
   }
 }
 
 // ---------- Optional full run ----------
 if (options.run) {
   console.log('Testler koşuluyor (ilk seferde bağımlılık indirir, birkaç dakika sürebilir)...');
-  const suite = run(env.HEAL_TEST_CMD || '.\\run-tests.cmd');
+  const suite = run(env.HEAL_TEST_CMD || kitConfig.testCommand);
   const reason = /Could not (resolve|transfer|find artifact)|Non-resolvable/.test(suite.text) ? 'Maven bağımlılıkları indirilemedi (depo ayarı)'
     : /SessionNotCreated|Could not start a new session|Unable to obtain: chromedriver|selenium-manager/i.test(suite.text) ? 'tarayıcı sürücüsü başlatılamadı'
     : /ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED/.test(suite.text) ? 'test edilen uygulamaya ulaşılamadı'

@@ -11,19 +11,22 @@ Test projesinin (Selenide + Cucumber, `pom.xml`'in olduğu klasör) köküne kop
 |---|---|---|
 | `tools/` | proje kökü | Betikler ve MCP sunucusu. Yalnızca Node ister, `npm install` gerekmez. |
 | `.github/` | proje kökü | Copilot kuralları ve prompt dosyaları. Varsa mevcut `copilot-instructions.md` ile birleştirin. |
-| `.vscode/mcp.json` | proje kökü | Copilot'a MCP sunucusunu tanıtır. |
+| `.vscode/mcp.json.example` | proje kökü | Yalnızca eklenti kurulamıyorsa: `mcp.json` adıyla kopyalanır (bölüm 4, Yol B). |
 | `run-tests.cmd`, `ayarla.cmd`, `heal.env.example` | proje kökü | Test komutu, ayar girişi, ayar şablonu. |
+| `heal.config.json` | proje kökü | Projeye özel ayarlar (bölüm 7). Kit'i uyarlamanın yolu budur. |
+| `vscode-extension/dist/heal-kit-*.vsix` | VS Code'a kurulur | Ayar paneli ve otomatik MCP kaydı (bölüm 4). İsteğe bağlı. |
 | `src/test/java/.../support/Shell.java` | projenin test paketine | Paket adını projeye göre değiştirin. |
 | `src/test/java/.../hooks/FailureHooks.java` | projenin test paketine | Paket adını değiştirin; Cucumber `glue` yolu bu paketi kapsamalı. |
 
-`.gitignore` dosyasına şu iki satırı ekleyin: `heal.env` ve `target/`.
+`.gitignore` dosyasına şu satırları ekleyin: `heal.env`, `target/`, `heal-gunluk.jsonl`, `heal-logs/`.
 
 `src/` altındaki React uygulaması, `package.json`, `index.html` ve `tools/dev/` yalnızca bu deneme
 ortamına aittir; bankaya taşınmaz.
 
 ## 1. Ayarları ve şifreleri girin
 
-`ayarla.cmd` dosyasına çift tıklayın. Sırayla sorar; şifreler ve anahtar yazarken ekranda görünmez,
+İki yol var: VS Code eklentisinin paneli (bölüm 4; alanları formda görür, **Kaydet** dersiniz) ya da
+`ayarla.cmd`. `ayarla.cmd` dosyasına çift tıklayın. Sırayla sorar; şifreler ve anahtar yazarken ekranda görünmez,
 Enter mevcut değeri korur. Sonuç `heal.env` dosyasına yazılır, dosyayı yalnızca sizin kullanıcınız okuyabilir.
 
 | Soru | Ne yazılır |
@@ -83,27 +86,61 @@ değeridir; ortamınıza göre değiştirin ya da `run-tests.cmd -Dapp.url=<adre
 (adresin sonu `/chat/completions` olmalı). Model adı yanlışsa `doctor` sunucudaki adları listeler.
 LLM zorunlu değildir; boşken healer kuralla çalışır ve kararsız kaldığı durumu Copilot'a bırakır.
 
-## 4. Copilot'a MCP olarak ekleme
+## 4. VS Code eklentisi ve Copilot'a MCP olarak ekleme
 
-`.vscode/mcp.json` proje kökünde durduğu sürece ek kurulum yoktur:
+### Yol A: eklenti (önerilen)
 
-1. Test projesini VS Code'da açın (UI projesiyle birlikte çok köklü çalışma alanı da olur).
+1. VS Code'da Eklentiler görünümü > `...` menüsü > **Install from VSIX...** >
+   `vscode-extension/dist/heal-kit-<sürüm>.vsix`. Komut satırından:
+   `code --install-extension vscode-extension\dist\heal-kit-<sürüm>.vsix`
+2. Test projesini (ya da onu içeren klasörü) açın ve klasöre güvenin. Eklenti, içinde
+   `tools/mcp-server.mjs` olan klasörü kendisi bulur; bulamazsa panelde **Kit klasörünü seç** çıkar.
+3. Sağ alttaki **Heal Kit** yazısına tıklayın (ya da komut paleti: **Heal Kit: Paneli aç**).
+
+Eklenti iki iş yapar:
+
+- **MCP kaydı.** Kit'in MCP sunucusunu VS Code'a kendisi tanıtır; `mcp.json` düzenlemek gerekmez.
+  Panelin üstünde `Copilot MCP: kayıtlı (eklenti üzerinden)` yazar. Copilot sohbetinde modu
+  **Agent** yapın; araçlar düğmesinde **Heal Kit** altında `heal_...` araçları görünür. İlk
+  kullanımda VS Code sunucuyu başlatmak için onay ister.
+- **Panel.** `heal.env` ve `heal.config.json` alanlarını formdan girersiniz. Şifre alanları
+  yazarken görünmez ve kaydedildikten sonra panele geri gönderilmez; yalnızca "kayıtlı" yazar.
+  **Dene** bölümündeki düğmeler: ortam kontrolü, LLM denemesi, proje profili, testleri koşma,
+  durum raporu, kayıt listesi, son kayıt. Çıktı panelin altında görünür.
+
+Eklenti ile `.vscode/mcp.json` aynı sunucuyu tanımlar; ikisi birlikte durursa araçlar iki kez
+görünür ve panel bunu söyler. Bu yüzden kit `mcp.json` dosyasını `mcp.json.example` adıyla getirir;
+eklentiyi kullanıyorsanız ona dokunmayın.
+
+Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürümü eski ise
+(panel "bu VS Code sürümü eklentiden MCP kaydını desteklemiyor" der) Yol B'yi kullanın.
+
+### Yol B: .vscode/mcp.json
+
+1. `.vscode/mcp.json.example` dosyasını `.vscode/mcp.json` adıyla kopyalayın ve test projesini VS Code'da
+   açın (UI projesiyle birlikte çok köklü çalışma alanı da olur).
 2. `.vscode/mcp.json` dosyasını açın; `heal` sunucusunun üstünde **Start** bağlantısı çıkar. Tıklayın
    ve çıkan güven sorusunu onaylayın. Durum `Running` olur.
-3. Copilot sohbetinde modu **Agent** yapın. Araçlar düğmesinde `heal` altında 7 araç görünür:
-   `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`,
-   `heal_run_and_heal`, `heal_verify_testids`, `heal_record_obstacle`.
+3. Copilot sohbetinde modu **Agent** yapın. Araçlar düğmesinde `heal` altında araçlar görünür.
+
+### Araçlar
+
+`heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
+`heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
+`heal_profile`, `heal_note`.
 
 Araçlar görünmüyorsa:
 
-- Komut paletinde **MCP: List Servers** ile `heal` sunucusunun durumuna ve çıktısına bakın.
+- Komut paletinde **MCP: List Servers** ile sunucunun durumuna ve çıktısına bakın.
 - VS Code ayarlarında `chat.mcp` ile başlayan ayarların kapalı olmadığını kontrol edin.
 - Kurumunuz Copilot'ta MCP'yi politika ile kapatmış olabilir. O durumda MCP kullanılamaz; akış
-  aynı betikleri terminalden çağırarak çalışır (prompt dosyaları iki yolu da tarif eder).
-- `node` komutu VS Code'un `PATH`'inde değilse `mcp.json` içinde `command` alanına `node.exe`'nin
-  tam yolunu yazın.
+  aynı betikleri terminalden çağırarak çalışır (prompt dosyaları iki yolu da tarif eder) ve panelin
+  düğmeleri çalışmaya devam eder.
+- `node` komutu VS Code'un `PATH`'inde değilse eklenti ayarında `healKit.nodePath` (Yol B'de
+  `mcp.json` içindeki `command`) alanına `node.exe`'nin tam yolunu yazın.
 
-MCP sunucusu yalnızca `tools/` altındaki betikleri çalıştırır; ağa çıkmaz, ek paket istemez.
+MCP sunucusu yalnızca `tools/` altındaki betikleri çalıştırır; ek paket istemez. Ağa yalnızca
+`heal.env`'de adresini verdiğiniz yerel LLM için çıkar.
 
 ## 5. İlk deneme
 
@@ -114,25 +151,117 @@ MCP sunucusu yalnızca `tools/` altındaki betikleri çalıştırır; ağa çık
 
 Çözülemeyen her sorun `engeller.md` dosyasına yazılır.
 
-## 6. Durumu dışarı aktarma (fotoğraf için rapor)
+## 6. Durumu dışarı aktarma (fotoğraf için rapor ve kayıtlar)
 
-Betikler yaptıkları her işi `heal-gunluk.jsonl` dosyasına yazar (git'e girmez). Bu günlükten tek
-ekranlık bir durum raporu üretilir:
+Üç katman var; hepsi yereldir ve git'e girmez:
+
+| Katman | Dosya | İçinde ne var |
+|---|---|---|
+| Günlük | `heal-gunluk.jsonl` | Her betik çalışması için tek satır: ne çalıştı, nasıl bitti, kayıt numarası (`R0012`). |
+| Kayıtlar | `heal-logs/R0012-heal.log` | O çalışmanın **tamamı**: ekrana yazılan her şey, testin tam çıktısı, aday sıralaması ve puanları, LLM'e giden istek ve gelen cevap, süreler, çıkış kodu. Son 300 kayıt tutulur. |
+| Engeller | `engeller.md` | Çözülemeyen her hata (`E01`, `E02`...), hangi kayıtta olduğu ile birlikte. |
+
+**Özet rapor** (bir iki ekran):
 
 ```
 node tools/rapor.mjs
 ```
 
-Rapor şunları gösterir: ortam kontrolünün sonucu, her adımın kaç kez çalışıp kaç kez iyi bittiği,
-koş-ve-onar sonuçlarının dağılımı, onarılan locator'lar, son engeller (`E01`, `E02`...), notlarınız
-ve son olaylar.
+Bölümleri: ortam kontrolü; **uyarlama** (varsayılandan farklı ayarlar ve bu makinede değiştirilmiş kit
+dosyaları); **proje profili**; LLM denemesinin sonucu; her adımın kaç kez çalışıp kaç kez iyi bittiği;
+koş-ve-onar sonuçları; son engeller; notlarınız; son olaylar (kayıt numaralarıyla).
 
-- **Fotoğraf için:** `target/rapor.html` dosyasını tarayıcıda açın; yazı büyük ve siyah-beyazdır.
-  Rapor birden fazla sayfaysa her sayfa ekranı tam doldurur, sayfa sayfa çekin.
+**Bir çalışmanın ayrıntısı:**
+
+```
+node tools/rapor.mjs --loglar              kayıtların listesi
+node tools/rapor.mjs --log R0012           o kaydın son sayfası
+node tools/rapor.mjs --log R0012 --sayfa 2 belirli sayfa
+node tools/rapor.mjs --log son --ara Exception   yalnızca o metni içeren satırlar
+```
+
+Kayıt sayfalanır (38 satır, 96 sütun). Çerçeve kodunun stack satırları atılır; `--ham` ile kalır.
+
+- **Fotoğraf için:** `target/rapor.html` dosyasını tarayıcıda açın (panelde **Raporu tarayıcıda aç**);
+  yazı büyük ve siyah-beyazdır, her sayfa ekranı tam doldurur. Son çalıştırdığınız rapor komutu ne
+  ürettiyse (özet, engel, kayıt) o dosyada o vardır.
 - **Tek bir engelin ayrıntısı:** `node tools/rapor.mjs --engel E03`
 - **Kendi notunuz:** `node tools/rapor.mjs --not "giriş adımı OTP istiyor"`
 - **Yeni dönem:** `node tools/rapor.mjs --sifirla` günlüğü arşivleyip sıfırdan başlatır.
 
-Rapor düz ASCII'dir (Türkçe harfler sadeleştirilir) ve kaynak kod, sunucu adı, dosya yolu ya da alan
-değeri içermez; yine de dışarı çıkarmadan önce okuyun ve kurumunuzun kurallarına uyun. Raporun ilk
-satırındaki `kit` sürümü, hangi betik sürümünün kullanıldığını gösterir.
+**Kayıtlarda ne yoktur:** şifre ve anahtar değerleri, sunucu adları, IP'ler, dosya yolları, e-postalar,
+uzun sayılar ve alanlara yazılan değerler otomatik çıkarılır. LLM isteğinde Page Object kodu kayda
+alınmaz (yalnızca satır sayısı yazılır). **Ne vardır:** test çıktısındaki sınıf, paket ve step adları,
+test-id'ler, etiket metinleri. Kurum ya da proje adını içeren kelimeleri `heal.config.json` içindeki
+`maskWords` listesine yazın; yeni kayıtlarda `<gizli-1>` olarak görünür. Temizlik en iyi çabadır:
+dışarı çıkarmadan önce okuyun ve kurumunuzun kurallarına uyun.
+
+## 7. Projeye uyarlama: heal.config.json
+
+Banka projesi bu deneme ortamından farklıysa **betikleri değil bu dosyayı** değiştirin. Rapor,
+varsayılandan farklı her değeri `UYARLAMA` bölümünde gösterir; böylece kodu görmeyen biri de
+kurulumun nasıl uyarlandığını anlar.
+
+| Anahtar | Varsayılan | Ne zaman değişir |
+|---|---|---|
+| `testIdAttribute` | `data-test-id` | Ekranlar `data-testid`, `data-qa` gibi başka bir nitelik kullanıyorsa. Betikler, `Shell.java` ve `FailureHooks.java` aynı değeri buradan okur. |
+| `javaTestRoot` | `src/test/java` | Test kaynakları başka klasördeyse (çok modüllü proje: `ui-tests/src/test/java`). |
+| `featureRoot` | `src/test/resources` | Feature dosyaları başka klasördeyse. |
+| `testCommand` | `.\\run-tests.cmd` | Testler başka komutla koşuyorsa (`mvn -q -B verify -Pui`, `gradlew test`). `HEAL_TEST_CMD` bunu makine bazında ezer. |
+| `tagArgument` | `-Dcucumber.filter.tags=` | Etiket başka parametreyle veriliyorsa (`-Dgroups=`, `-Dtags=`). |
+| `extraTestArgs` | `[]` | Her koşuya eklenecek sabit argümanlar (`["-Denv=test"]`). |
+| `maxHealRuns` | `3` | Bir onarma oturumundaki en fazla koşu. |
+| `confidentScore`, `confidentMargin` | `0.55`, `0.15` | Kuralın LLM'e sormadan karar verme eşiği. Yanlış onarım görürseniz yükseltin. |
+| `snippetChars` | `4000` | LLM'e giden sayfa parçasının üst sınırı. |
+| `ignoreFramesIn` | `["support","hooks"]` | Stack'te atlanacak paketler: yardımcı sınıflarınız başka paketteyse (`"core"`, `"base"`). Kalan ilk satır Page Object sayılır. |
+| `extraFailureKinds` | `{}` | Projeye özgü hata sınıfları: `{"oturum-dustu": "Session expired|401 Unauthorized"}`. Healer bunları onarmaya çalışmaz, sınıfıyla kaydeder. |
+| `extraComponentKinds` | `{}` | Tasarım sistemi bileşen adları: `{"input": "^(Bnk)?(TextBox|AmountField)$", "button": "ActionLink"}`. Denetim bu bileşenleri o türde eleman sayar. |
+| `assertableClassPattern` | hata/başarı sınıfları | Mesaj ve sonuç panellerini tanıyan sınıf adı kalıbı. |
+| `maskWords` | `[]` | Kayıt ve raporlarda gizlenecek kelimeler. |
+
+JSON kuralları: çift tırnak, sonda virgül yok, ters bölü çift yazılır (`"\\d+"`). Dosya
+bozulursa `doctor` ve rapor bunu söyler, betikler varsayılanla çalışır.
+
+Makineye özel olan her şey (yollar, adresler, şifreler) `heal.env`'dedir; projeye özel olan her şey
+`heal.config.json`'dadır. İkincisi git'e girebilir, birincisi girmez.
+
+## 8. Ayar yetmezse: kit dosyasını değiştirmek
+
+Bazen bir betiği ya da `run-tests.cmd` dosyasını yerinde değiştirmek gerekir. Bunu yapabilirsiniz;
+kodu dışarı çıkarmanız gerekmez:
+
+- `tools/manifest.json` her kit dosyasının yayındaki halinin satır satır parmak izidir. Rapor,
+  `UYARLAMA` bölümünde değişen dosyaları şöyle listeler:
+  `~ tools/heal.mjs +4 -1 eski satir 208-209` — dört satır eklendi, yayındaki dosyanın 208-209.
+  satırları artık yok. Kodun kendisi görünmez; kit sürümü ve satır numarası, değişikliğin nerede
+  olduğunu anlamaya yeter.
+- Ne yaptığınızı bir cümleyle not edin: `node tools/rapor.mjs --not "heal.mjs: hata metni bizde
+  Türkçe geliyor, 'Eleman bulunamadı' kalıbını ekledim"`.
+- Aynı ihtiyaç kalıcıysa bir sonraki kit sürümünde ayar anahtarına dönüştürülür; o zaman yerel
+  değişikliği geri alıp ayarı kullanırsınız.
+
+`Shell.java` ve `FailureHooks.java` projenize kopyalandığı ve paket adı değiştiği için manifest'te
+yoktur. Yeni kit sürümüne geçerken ikisini yeniden kopyalayın.
+
+## 9. Proje profili
+
+```
+node tools/profil.mjs
+```
+
+Test projesinin ve UI projesinin yapısını sayılarla çıkarır: Selenide/Cucumber sürümleri, koşucu
+(TestNG/JUnit), step ve Page Object sayıları, locator türlerinin dağılımı (`byTestId`, XPath, CSS...),
+kodda geçen test-id nitelikleri, açık/kapalı shadow root sayısı, uzak tarayıcı kullanımı, React ve
+derleme aracı sürümleri. Kod, sınıf adı, paket adı içermez. Kurulumdan sonra ve büyük
+değişikliklerden sonra bir kez çalıştırın; sonuç raporun `PROJE PROFILI` bölümünde görünür.
+
+## 10. Yerel LLM'i deneme
+
+```
+node tools/llm-test.mjs
+```
+
+Bağlantıyı, model listesini ve uydurma bir sayfa üzerinde üç onarma vakasını dener (id değişmiş, id
+hiç yok, doğru cevap yok). Modelin cevabı nasıl sardığını (düşünme bloğu, kod çiti, ek metin) ve
+süreleri raporlar. Projeden hiçbir şey gönderilmez. Tam istek ve cevaplar o çalışmanın kaydındadır:
+`node tools/rapor.mjs --log son`.

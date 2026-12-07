@@ -64,7 +64,11 @@ Copilot için: `.github/copilot-instructions.md` (kurallar) ve `.github/prompts/
 | `node tools/heal.mjs --apply --tags @<sayfa>` | Yalnızca o sayfanın testlerini koşar, locator'ları onarır, diğer hataları sınıflandırır |
 | `node tools/verify-testids.mjs` | Plandaki id'lerin gerçekten DOM'a ulaştığını son koşunun dökümlerinden doğrular |
 | `node tools/obstacle.mjs --step <n> --kind <sınıf> --detail "..."` | `engeller.md` dosyasına elle kayıt ekler |
-| `node tools/rapor.mjs` | Günlükten tek ekranlık, fotoğrafı çekilebilir durum raporu üretir (`--engel E03`, `--not "..."`) |
+| `node tools/rapor.mjs` | Günlükten fotoğrafı çekilebilir durum raporu üretir (`--engel E03`, `--not "..."`, `--loglar`, `--log R0012`) |
+| `node tools/profil.mjs` | Test ve UI projesinin yapısını kod göstermeden sayılarla çıkarır |
+| `node tools/llm-test.mjs` | Yerel LLM'i uydurma üç onarma vakasıyla dener |
+| `heal.config.json` | Projeye özel ayarlar; kit'i uyarlamanın yolu (KURULUM.md bölüm 7) |
+| `vscode-extension/` | Ayar paneli ve Copilot'a otomatik MCP kaydı yapan VS Code eklentisi (KURULUM.md bölüm 4) |
 
 Çözülemeyen her hata `engeller.md` dosyasına aynı biçimde yazılır (sunucu adı, IP, dosya yolu, e-posta
 ve uzun sayılar temizlenerek). Paylaşmadan önce yine de okuyun.

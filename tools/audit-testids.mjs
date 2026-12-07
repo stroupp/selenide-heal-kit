@@ -11,10 +11,14 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ensureDir, flowDir, journal, loadEnv, parseArgs, recordObstacle } from './lib.mjs';
+import { config, ensureDir, flowDir, journal, loadEnv, parseArgs, recordObstacle, startRun } from './lib.mjs';
 
 loadEnv();
-const TEST_ID = 'data-test-id';
+startRun('audit');
+const settings = config();
+const TEST_ID = settings.testIdAttribute;
+const EXTRA_KINDS = Object.entries(settings.extraComponentKinds).map(([kind, pattern]) => [kind, new RegExp(pattern, 'i')]);
+const ASSERTABLE = new RegExp(settings.assertableClassPattern, 'i');
 const { options } = parseArgs();
 const planFile = path.resolve(options.plan ?? path.join(flowDir, 'testid-plan.json'));
 
@@ -286,6 +290,8 @@ function kindOf(tag) {
   if (name === 'a') return 'link';
 
   if (/[A-Z]/.test(name[0]) || name.includes('-')) {
+    const extra = EXTRA_KINDS.find(([, pattern]) => pattern.test(name));
+    if (extra) return extra[0];
     if (/button|btn/i.test(name)) return 'button';
     if (/checkbox|switch|toggle/i.test(name)) return 'checkbox';
     if (/radio/i.test(name)) return 'radio';
@@ -300,7 +306,7 @@ function kindOf(tag) {
   // Elements a test asserts on: messages and result panels.
   const className = typeof attrs.className?.literal === 'string' ? attrs.className.literal : '';
   const role = typeof attrs.role?.literal === 'string' ? attrs.role.literal : '';
-  if (/^(alert|status)$/.test(role) || /(error|success|confirm|result|message|alert|toast|summary)/i.test(className)) {
+  if (/^(alert|status)$/.test(role) || ASSERTABLE.test(className)) {
     return ['section', 'div', 'article', 'aside'].includes(name) ? 'panel' : 'message';
   }
   if (attrs.key?.expr) return 'item';

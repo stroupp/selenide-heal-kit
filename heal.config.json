@@ -1,0 +1,24 @@
+{
+  "_aciklama": "Projeye ozel ayarlar. Kiti uyarlamak icin betikleri degil bu dosyayi degistirin; rapor varsayilandan farkli degerleri gosterir. Sifre ve makineye ozel yollar buraya degil heal.env dosyasina yazilir. Anahtarlarin anlami: KURULUM.md, bolum 7.",
+
+  "testIdAttribute": "data-test-id",
+
+  "javaTestRoot": "src/test/java",
+  "featureRoot": "src/test/resources",
+
+  "testCommand": ".\\run-tests.cmd",
+  "tagArgument": "-Dcucumber.filter.tags=",
+  "extraTestArgs": [],
+
+  "maxHealRuns": 3,
+  "confidentScore": 0.55,
+  "confidentMargin": 0.15,
+  "snippetChars": 4000,
+
+  "ignoreFramesIn": ["support", "hooks"],
+  "extraFailureKinds": {},
+  "extraComponentKinds": {},
+  "assertableClassPattern": "(error|success|confirm|result|message|alert|toast|summary)",
+
+  "maskWords": []
+}

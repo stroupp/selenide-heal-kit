@@ -20,7 +20,8 @@ sonra ne bulduğunu bir iki cümleyle söyle.
 ## Adımlar
 
 1. **Dosyalar yerinde mi?** Proje kökünde `tools/`, `run-tests.cmd`, `ayarla.cmd`, `heal.env.example`,
-   `.vscode/mcp.json` olmalı. `.gitignore` içinde `heal.env` ve `target/` satırları yoksa ekle.
+   `heal.config.json` olmalı. `.gitignore` içinde `heal.env`, `target/`, `heal-gunluk.jsonl`, `heal-logs/`
+   satırları yoksa ekle.
 
 2. **Yardımcı sınıflar.** `Shell.java` ve `FailureHooks.java` test paketinde yoksa kullanıcıya
    sor, kopyala, `package` satırını projenin paketine göre düzelt. Cucumber çalıştırıcısındaki
@@ -30,8 +31,14 @@ sonra ne bulduğunu bir iki cümleyle söyle.
    olmalı. Eksikse kullanıcıya göster ve onayla ekle. Surefire `systemPropertyVariables` içinde
    `selenide.browser` olmalı.
 
-4. **Ayarlar.** `heal.env` yoksa kullanıcıdan `ayarla.cmd` çalıştırmasını iste ve bitince haber
-   vermesini bekle.
+4. **Ayarlar.** `heal.env` yoksa kullanıcıdan Heal Kit panelini (ya da `ayarla.cmd`) kullanmasını iste
+   ve bitince haber vermesini bekle.
+
+4b. **Projeye uyarlama.** `heal_profile` aracını çağır (terminalde `node tools/profil.mjs`). Çıktıya
+   göre `heal.config.json` dosyasını düzelt: `idNiteligiUi` ya da `idNiteligiJava` başka bir nitelik
+   gösteriyorsa `testIdAttribute`; test kaynakları başka klasördeyse `javaTestRoot` ve `featureRoot`;
+   yardımcı sınıflar `support`/`hooks` dışında bir pakette ise `ignoreFramesIn`. Betikleri değiştirme.
+   `shadowKapali` sıfırdan büyükse ya da `uzakTarayici=evet` ise kullanıcıya söyle ve `heal_note` ile not düş.
 
 5. **Kontrol.** `heal_doctor` aracını çağır (MCP yoksa terminalde `node tools/doctor.mjs`).
    Her `[HATA]` için `KURULUM.md`'nin "Sık çıkan sorunlar" bölümündeki çözümü kullanıcıya anlat.
@@ -39,6 +46,9 @@ sonra ne bulduğunu bir iki cümleyle söyle.
 
 6. **MCP.** `heal_doctor` aracını MCP üzerinden çağırabildiysen MCP çalışıyor demektir. Çağıramadıysan
    kullanıcıya `KURULUM.md`'nin 4. bölümündeki adımları göster.
+
+6b. **LLM.** `heal.env`'de LLM adresi girildiyse `heal_llm_test` aracını çağır (terminalde
+   `node tools/llm-test.mjs`) ve sonucu bir cümleyle söyle.
 
 7. **İlk koşu.** `[HATA]` kalmadıysa `heal_run_and_heal` aracını `apply: false` ile çağır
    (terminalde `node tools/heal.mjs`). Sonucun sınıfını ve anlamını kullanıcıya söyle.
