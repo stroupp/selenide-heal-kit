@@ -82,6 +82,7 @@ function cutPersonal(text, keep = new Set()) {
   replace(DIGIT_RUN, checkedNumber);
   return { text, cut };
 }
+const LIST_LIMIT = 40;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 if (options.kaydet) record();
@@ -226,19 +227,18 @@ function describe(at, field) {
   } else if (field.types.has('sayı')) {
     const numbers = field.values.filter(value => typeof value === 'number');
     out.text = shapeOnly ? `${distinct.length} farklı değer`
-      : distinct.length <= 8 ? `değerler: ${distinct.sort((a, b) => a - b).join(', ')}` : `${Math.min(...numbers)} .. ${Math.max(...numbers)} (${distinct.length} farklı değer)`;
+      : distinct.length <= LIST_LIMIT ? `değerler: ${distinct.sort((a, b) => a - b).join(', ')}` : `${Math.min(...numbers)} .. ${Math.max(...numbers)} (${distinct.length} farklı değer; ilk ${LIST_LIMIT}: ${distinct.slice(0, LIST_LIMIT).join(', ')})`;
   } else if (field.types.has('tarih')) {
     const sorted = distinct.map(String).sort();
     out.text = shapeOnly ? `${distinct.length} farklı değer` : `${sorted[0]} .. ${sorted.at(-1)}`;
   } else {
-    // A code or a fixed label: short, and few different values compared with how often the field occurs.
+    // Not personal by name or by shape, so the values are shown: the meaning of a page is in them.
     const codeLike = distinct.every(value => String(value).length <= 60)
       && (distinct.length <= 12 || distinct.length <= field.values.length * 0.3);
+    const shown = distinct.slice(0, LIST_LIMIT).map(value => (String(value).length > 80 ? `${String(value).slice(0, 80)}…` : String(value)));
     if (codeLike) out.text = `kod: ${distinct.sort().join(', ')}`;
-    else {
-      out.hidden = true;
-      out.text = `GİZLİ (serbest metin, ${distinct.length} farklı değer)`;
-    }
+    else if (shapeOnly) out.text = `metin, ${distinct.length} farklı değer`;
+    else out.text = `${distinct.length} farklı değer${distinct.length > LIST_LIMIT ? `; ilk ${LIST_LIMIT}` : ''}: ${shown.join(' | ')}`;
   }
   return out;
 }

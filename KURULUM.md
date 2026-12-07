@@ -420,8 +420,8 @@ GET /api/accounts   (1 çağrı, durum 200)
 Kodlar, kısa etiketler, sayılar, tarihler, evet/hayır alanları ve müşteri no, kullanıcı no, hesap no
 gibi iç numaralar görünür. Gizlenen yalnızca kişisel veridir: kişi adı, telefon, e-posta, IBAN, adres,
 kimlik no, kart no, doğum tarihi, parola. Bunlar hem alan adından hem değerin biçiminden tanınır
-(e-posta, telefon, IBAN, denetim hanesi tutan kart ve kimlik numarası); uzun serbest metinler de
-gizlenir. Kural kaçırabilir:
+(e-posta, telefon, IBAN, denetim hanesi tutan kart ve kimlik numarası). Bunların dışındaki her alanın
+değerleri gösterilir (çok değerli alanlarda ilk 40). Kural kaçırabilir:
 gizlenmesi gereken bir alan görünüyorsa adını panelde *Servis profilinde gizlenecek alanlar* alanına
 yazın. Tersi de olabilir: kişisel veri olmadığı halde gizlenen bir kod alanı (örneğin kart numarası
 biçimine uyan bir ürün kodu) için adını *Servis profilinde her zaman görünecek alanlar* alanına yazın. Yerel modelin
