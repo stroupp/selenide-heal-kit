@@ -205,34 +205,48 @@ function print(endpoints) {
 
 // ---------- ask the local model ----------
 
-/** Values the answer of the model must not carry: everything in hidden fields, and long digit runs. */
+/**
+ * Values the answer of the model must not carry: everything in hidden fields. A value that a visible
+ * field also carries (a type code 301 that happens to equal some hidden id) stays readable, because
+ * the profile shows it anyway.
+ */
 function secretsOf(calls) {
   const secrets = new Set();
+  const visible = new Set();
   const hiddenByKey = new Map(profile(calls).map(endpoint => [endpoint.key, new Set(endpoint.fields.filter(field => field.hidden).map(field => field.path))]));
   for (const call of calls) {
     const hidden = hiddenByKey.get(call.key) ?? new Set();
     const visit = (value, at) => {
       if (Array.isArray(value)) value.forEach(item => visit(item, `${at}[]`));
       else if (value && typeof value === 'object') for (const [name, child] of Object.entries(value)) visit(child, at ? `${at}.${name}` : name);
-      else if (value !== null && hidden.has(at) && String(value).length >= 3) secrets.add(String(value));
+      else if (value !== null && typeof value !== 'boolean') (hidden.has(at) ? secrets : visible).add(String(value));
     };
     if (call.json !== undefined) visit(call.json, '');
   }
-  return [...secrets].sort((a, b) => b.length - a.length);
+  return {
+    secrets: [...secrets].filter(value => value.length >= 3 && !visible.has(value)).sort((a, b) => b.length - a.length),
+    visible
+  };
 }
 
-function filterAnswer(text, secrets) {
+function filterAnswer(text, { secrets, visible }) {
   let out = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   let cut = 0;
   for (const secret of secrets) {
-    if (out.includes(secret)) {
-      out = out.split(secret).join('«gizli»');
-      cut++;
-    }
+    // Whole values only: a hidden "Ali" must not cut the middle of another word, a hidden 301 not the middle of 13010.
+    const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu');
+    const next = out.replace(pattern, '«gizli»');
+    if (next !== out) cut++;
+    out = next;
   }
-  const digits = out.match(/\d{7,}/g)?.length ?? 0;
-  out = out.replace(/\d{7,}/g, '«gizli»');
-  return { text: out, cut: cut + digits };
+  // Long digit runs are cut whatever field they came from, unless a visible field carries exactly that value.
+  out = out.replace(/\d{7,}/g, run => {
+    if (visible.has(run)) return run;
+    cut++;
+    return '«gizli»';
+  });
+  return { text: out, cut };
 }
 
 async function ask(question) {
@@ -270,7 +284,7 @@ async function ask(question) {
       role: 'system',
       content: 'Bir test mühendisine yardım ediyorsun. Sana bir sayfanın çağırdığı servislerin JSON cevapları verilecek. '
         + 'Soruyu yalnızca bu veriye dayanarak, Türkçe ve kısa cevapla. Alanlara adlarıyla, kodlara değerleriyle değin; sayıları ve '
-        + 'kaç kayıtta görüldüğünü söyle. Kişi adı, müşteri/hesap/kart numarası, IBAN, telefon, e-posta, adres gibi değerleri ASLA yazma; '
+        + 'kaç kayıtta görüldüğünü söyle. Tip, kod, durum, bayrak gibi kişisel olmayan değerleri geldiği gibi yaz (tip 301 geldiyse "301" de, yuvarlama ya da açıklamayla değiştirme). Kişi adı, müşteri/hesap/kart numarası, IBAN, telefon, e-posta, adres gibi değerleri ASLA yazma; '
         + 'gerekirse "1. kayıt", "bloke olan kayıt" gibi anlat. Veride olmayan bir şeyi tahmin etme; emin değilsen "veriden anlaşılmıyor" de.'
     },
     { role: 'user', content: `Soru: ${question}\n\nServis cevapları:\n${parts.join('\n\n')}` }

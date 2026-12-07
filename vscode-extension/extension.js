@@ -50,6 +50,7 @@ const CONFIG_FIELDS = [
   { key: 'service.askLocalLlm', label: 'Servis verisini yerel LLM yorumlasın', hint: 'evet yazılırsa yerel model servis cevaplarının tam değerlerini okur ve yalnızca süzülmüş yorumu gösterilir. Yalnızca model banka içinde çalışıyorsa açın', type: 'bool' },
   { key: 'service.values', label: 'Servis profilinde gösterilen', hint: 'masked (varsayılan: kodlar, sayılar, tarihler görünür; kimlik alanları gizli) ya da shape (yalnızca alan adları ve kodlar)', type: 'text' },
   { key: 'service.hideFields', label: 'Servis profilinde gizlenecek alanlar', hint: 'Virgülle alan adları; yerleşik kurallara ek olarak her zaman gizlenir', type: 'list' },
+  { key: 'service.showFields', label: 'Servis profilinde her zaman görünecek alanlar', hint: 'Virgülle alan adları; kişisel veri olmadığı halde gizlenen kod alanları için (ör. 7 haneden uzun ürün kodu). Yerel modelin yorumunda da bu değerler kesilmez', type: 'list' },
   { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
 ];
 

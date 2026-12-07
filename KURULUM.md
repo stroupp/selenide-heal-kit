@@ -421,7 +421,10 @@ Kod niteliğindeki kısa alanlar, sayılar, tarihler ve evet/hayır alanları g�
 çağrıştıran alanlar (ad, numara, hesap, kart, IBAN, telefon, e-posta, adres, açıklama ...), serbest
 metinler ve yedi haneden uzun rakam dizisi içeren her alan gizlenir. Kural adla çalışır ve kaçırabilir:
 gizlenmesi gereken bir alan görünüyorsa adını panelde *Servis profilinde gizlenecek alanlar* alanına
-yazın. Sayıların da görünmemesi için *Servis profilinde gösterilen* alanına `shape` yazın.
+yazın. Tersi de olabilir: kişisel veri olmadığı halde gizlenen bir kod alanı (örneğin yedi haneden uzun
+bir ürün kodu) için adını *Servis profilinde her zaman görünecek alanlar* alanına yazın. Yerel modelin
+yorumunda yalnızca gizli alanların değerleri kesilir; görünür bir alanın da taşıdığı değer (tip kodu
+301 gibi) olduğu gibi kalır. Sayıların da görünmemesi için *Servis profilinde gösterilen* alanına `shape` yazın.
 
 **3. Yorum: yerel model.** Panelde *Servis verisini yerel LLM yorumlasın* alanına `evet` yazarsanız
 Copilot yerel modele soru sorabilir ("bloke kayıtlarda ortak olan ne?"). Yerel model cevapların **tam
