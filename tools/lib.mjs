@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.6.0';
+export const KIT_VERSION = '0.6.1';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,7 +51,9 @@ export const DEFAULT_CONFIG = {
   importAliases: {},
   // Test data for business scenarios (see TestData.java). gatewayClass: the class that reaches the
   // database through the project's own SQL helper. allowedDatabases: the only databases tests may touch.
-  db: { gatewayClass: '', dialect: 'oracle', allowedDatabases: [] },
+  // sources: named places to read from, so a person says "musteri" instead of a database and schema:
+  //   [{ "name": "musteri", "database": "TSTDB", "schema": "CRM" }]
+  db: { gatewayClass: '', dialect: 'oracle', allowedDatabases: [], sources: [] },
   // Ids inside a sub component of the page use the component's name as {page} ("component") or the page's ("page").
   subComponentSegment: 'component',
   // Folders, relative to the test project root.

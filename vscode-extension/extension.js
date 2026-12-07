@@ -22,6 +22,8 @@ const ENV_FIELDS = [
   { key: 'APP_USERNAME', label: 'Test kullanıcısı', hint: 'Test kodu System.getenv("APP_USERNAME") ile okur' },
   { key: 'APP_PASSWORD', label: 'Test şifresi', secret: true, hint: 'System.getenv("APP_PASSWORD")' },
   { key: 'HEAL_UI_ROOT', label: 'React projesinin klasörü', hint: 'UI projesinin kökü' },
+  { key: 'HEAL_BFF_ROOT', label: 'BFF projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
+  { key: 'HEAL_BE_ROOT', label: 'BE projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
   { key: 'HEAL_JAVA_HOME', label: 'Java 17 klasörü', hint: 'JAVA_HOME zaten 17 ise boş' },
   { key: 'HEAL_MVN', label: 'mvn.cmd yolu', hint: 'Maven PATH\'te ise ya da mvnw.cmd varsa boş' },
   { key: 'HEAL_MAVEN_SETTINGS', label: 'Kurumsal settings.xml', hint: '%USERPROFILE%\\.m2\\settings.xml yerindeyse boş' },
@@ -38,6 +40,9 @@ const CONFIG_FIELDS = [
   { key: 'featureRoot', label: 'Feature klasörü', hint: 'Varsayılan src/test/resources', type: 'text' },
   { key: 'maxHealRuns', label: 'En fazla onarma koşusu', hint: 'Varsayılan 3', type: 'number' },
   { key: 'snippetChars', label: 'LLM\'e giden parça (karakter)', hint: 'Varsayılan 4000', type: 'number' },
+  { key: 'db.sources', label: 'Veri kaynakları', hint: 'Virgülle: ad=VERITABANI.SEMA. Örnek: musteri=TSTDB.CRM, kart=TSTDB.CARD. Copilot\'a kaynağın adını söylersiniz.', type: 'sources' },
+  { key: 'db.allowedDatabases', label: 'İzinli test veritabanları', hint: 'Virgülle. Testler yalnızca bunlara dokunur; canlı ortam adı yazmayın', type: 'list' },
+  { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'TestData.Gateway uygulayan sınıfın tam adı. /veri-kurulumu doldurur', type: 'text' },
   { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
 ];
 
@@ -46,6 +51,7 @@ const ACTIONS = {
   llmTest: { label: 'LLM\'i dene', script: 'llm-test.mjs', args: [] },
   profile: { label: 'Proje profili', script: 'profil.mjs', args: [] },
   run: { label: 'Testleri koş (onarmadan)', script: 'heal.mjs', args: [] },
+  business: { label: 'İş testi durumu', script: 'db.mjs', args: ['--durum'] },
   report: { label: 'Durum raporu', script: 'rapor.mjs', args: [] },
   components: { label: 'Bileşenler', script: 'rapor.mjs', args: ['--bilesenler'] },
   logs: { label: 'Kayıt listesi', script: 'rapor.mjs', args: ['--loglar'] },
@@ -201,6 +207,35 @@ function readConfig(root) {
   }
 }
 
+/** Reads and writes settings by path ("db.sources"), so nested sections can be form fields too. */
+function getPath(object, key) {
+  return key.split('.').reduce((value, part) => (value == null ? undefined : value[part]), object);
+}
+
+function setPath(object, key, value) {
+  const parts = key.split('.');
+  let target = object;
+  for (const part of parts.slice(0, -1)) {
+    if (typeof target[part] !== 'object' || target[part] === null) target[part] = {};
+    target = target[part];
+  }
+  if (value === undefined) delete target[parts.at(-1)];
+  else target[parts.at(-1)] = value;
+}
+
+function showValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(item => (item && typeof item === 'object' ? `${item.name}=${item.database}.${item.schema}` : item)).join(', ');
+  }
+  return value ?? '';
+}
+
+/** "musteri=TSTDB.CRM, kart=TSTDB.CARD" -> [{ name, database, schema }]; entries that do not fit are dropped. */
+function parseSources(raw) {
+  return raw.split(',').map(item => /^\s*([\w-]+)\s*=\s*([\w$#]+)\.([\w$#]+)\s*$/.exec(item)).filter(Boolean)
+    .map(match => ({ name: match[1], database: match[2], schema: match[3] }));
+}
+
 function readState() {
   const root = kitRoot();
   if (!root) return { root: null, mcp: mcpState };
@@ -218,7 +253,7 @@ function readState() {
     mcp: mcpState,
     mcpJson,
     env: ENV_FIELDS.map(field => ({ ...field, value: field.secret ? '' : env[field.key] ?? '', stored: Boolean(env[field.key]) })),
-    config: CONFIG_FIELDS.map(field => ({ ...field, value: Array.isArray(config[field.key]) ? config[field.key].join(', ') : config[field.key] ?? '' })),
+    config: CONFIG_FIELDS.map(field => ({ ...field, value: showValue(getPath(config, field.key)) })),
     configError: config.__error,
     actions: Object.entries(ACTIONS).map(([id, action]) => ({ id, label: action.label }))
   };
@@ -246,18 +281,19 @@ function save(message) {
   if (!config.__error) {
     for (const field of CONFIG_FIELDS) {
       const raw = String(message.config[field.key] ?? '').trim();
-      const before = JSON.stringify(config[field.key]);
+      const before = JSON.stringify(getPath(config, field.key));
       if (raw === '') {
-        if (field.type === 'list') config[field.key] = [];
-        else delete config[field.key]; // back to the default
+        setPath(config, field.key, field.type === 'list' || field.type === 'sources' ? [] : undefined); // undefined: back to the default
       } else if (field.type === 'number') {
-        if (Number.isFinite(Number(raw))) config[field.key] = Number(raw);
+        if (Number.isFinite(Number(raw))) setPath(config, field.key, Number(raw));
       } else if (field.type === 'list') {
-        config[field.key] = raw.split(',').map(item => item.trim()).filter(Boolean);
+        setPath(config, field.key, raw.split(',').map(item => item.trim()).filter(Boolean));
+      } else if (field.type === 'sources') {
+        setPath(config, field.key, parseSources(raw));
       } else {
-        config[field.key] = raw;
+        setPath(config, field.key, raw);
       }
-      if (JSON.stringify(config[field.key]) !== before) configChanges.push(field.key);
+      if (JSON.stringify(getPath(config, field.key)) !== before) configChanges.push(field.key);
     }
     if (configChanges.length > 0) fs.writeFileSync(path.join(root, 'heal.config.json'), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   }

@@ -84,6 +84,7 @@
             <heal.db.gatewayClass>com.example.microui.support.DemoGateway</heal.db.gatewayClass>
             <heal.db.dialect>h2</heal.db.dialect>
             <heal.db.allowedDatabases>DEMO</heal.db.allowedDatabases>
+            <heal.db.sources>demo=DEMO.CRM</heal.db.sources>
           </systemPropertyVariables>
         </configuration>
       </plugin>

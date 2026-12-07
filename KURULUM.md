@@ -223,7 +223,7 @@ kurulumun nasıl uyarlandığını anlar.
 | `idCoverage` | `all` | Hangi elemanlara id önerilir. `all`: sayfanın her dalındaki her etkileşimli eleman ve her bileşen (yalnızca yerleşim ve altyapı bileşenleri hariç). `interactive`: yalnızca testin tıkladığı, doldurduğu ya da doğruladığı elemanlar. |
 | `skipComponents` | `Row`, `Col`, `Provider`... | Hiç id almayacak bileşen adları (düzenli ifade; kütüphanenin ortak öneki çıkarıldıktan sonraki ad). Denetim çıktısındaki "Id önerilmeyen bileşenler" satırı neyin atlandığını gösterir. |
 | `importAliases` | boş | UI projesinin `tsconfig.json` dışında tanımlı import kısaltmaları: `{"@app/": "src/app/"}`. Denetim "Çözülemeyen yerel import" derse buraya eklenir. `tsconfig.json` içindeki `paths`, `@/` ve `src` altındaki yalın yollar kendiliğinden tanınır. |
-| `db` | boş | İş testlerinin veri katmanı (bölüm 12): `gatewayClass`, `dialect` (`oracle`), `allowedDatabases`. |
+| `db` | boş | İş testlerinin veri katmanı (bölüm 12): `gatewayClass`, `dialect` (`oracle`), `allowedDatabases`, `sources` (adlandırılmış veri kaynakları: `name`, `database`, `schema`). |
 | `javaTestRoot` | `src/test/java` | Test kaynakları başka klasördeyse (çok modüllü proje: `ui-tests/src/test/java`). |
 | `featureRoot` | `src/test/resources` | Feature dosyaları başka klasördeyse. |
 | `testCommand` | `.\\run-tests.cmd` | Testler başka komutla koşuyorsa (`mvn -q -B verify -Pui`, `gradlew test`). `HEAL_TEST_CMD` bunu makine bazında ezer. |
@@ -322,8 +322,68 @@ Smoke testleri çalıştıktan sonraki aşama. Üç komut var:
 | `/is-kurallari-cikar <sayfa>` | UI, BFF ve BE kodunu okuyup kural tablosu çıkarır (`is-kurallari/<sayfa>.md`). Dosya değiştirmez; tabloyu siz onaylarsınız. |
 | `/is-testi-yaz <sayfa>` | Onaylanan kurallar için veriyi hazırlayan, ekranı süren ve sonucu doğrulayan senaryoları yazar, koşar. |
 
-BFF ve BE projelerini VS Code'da aynı çalışma alanına ekleyin (**File > Add Folder to Workspace**).
-Copilot onları yalnızca okur.
+Tek komut yeter: **`/is-testi-yaz <sayfa>`**. Komut dokuz adımı sırayla yürütür, eksik olanı kendisi
+tamamlar ve her adımın sonunda `Adım N/9 tamam` yazar: durum → veri katmanı → veri kaynakları →
+kurallar → **sizin onayınız** → tablo yapısı → veri tarifleri → senaryolar ve koşu → temizlik ve özet.
+Diğer iki komut, aynı adımları tek başına çalıştırmak içindir.
+
+Nerede olduğunuzu görmek için panelde **İş testi durumu** düğmesi (ya da terminalde):
+
+```
+node tools/db.mjs --durum                   genel hazırlık
+node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı dahil
+```
+
+Çıktı her adım için `TAMAM` ya da `EKSİK` ve sıradaki adımı yazar.
+
+### Panelde doldurulacaklar
+
+Eklentinin 0.6.1 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.1.vsix`; eskisinin üzerine kurulur).
+
+| Alan | Ne yazılır |
+|---|---|
+| BFF projesinin klasörü, BE projesinin klasörü | Kodun bilgisayardaki klasörü. Yoksa boş; kurallar o zaman yalnızca UI'dan çıkar. |
+| Veri kaynakları | Virgülle `ad=VERITABANI.SEMA`. Örnek: `musteri=TESTDB.CRM, kart=TESTDB.CARD`. Adı siz seçersiniz. |
+| İzinli test veritabanları | Testlerin dokunabileceği veritabanı adları. Kaynaklardaki veritabanları burada da olmalı. |
+| Veri gateway sınıfı | Boş bırakın; `/veri-kurulumu` doldurur. |
+
+Kaynak tanımlandıktan sonra Copilot'a yalnızca adını söylersiniz: "limitler sayfasına iş testi yaz,
+veriler **musteri** kaynağından". Copilot veritabanı ve şema adını tahmin etmez; ad tanımlı değilse durur.
+
+```
+node tools/db.mjs --kaynaklar               tanımlı kaynaklar
+```
+
+### Kurallar üç katmandan nasıl çıkar
+
+`node tools/uc-haritasi.mjs --entry <sayfa dosyası>` (Copilot için `heal_layer_map`) sayfanın servis
+çağrılarını izler ve her çağrı için zinciri yazar:
+
+```
+POST /api/limits/update
+  UI   src/services/limitService.ts:4
+  BFF  POST /api/limits/update  .../LimitController.java:13
+         doğrulama: 1 satır (15)
+         yetki: 1 satır (14)
+         hata: 1 satır (17)
+  BE   POST /internal/limits/update  .../LimitResource.java:13
+    -> apply()  .../LimitService.java:9
+         koşul: 1 satır (10)
+         veri: 1 satır (13)
+```
+
+Copilot bu satırları açıp okur ve kural tablosunu yazar: kural, koşul, beklenen sonuç, katman,
+kaynak (`dosya:satır`), gereken veri, güven. Katmanlar çelişiyorsa (UI izin veriyor, BE reddediyor)
+ayrı satır olarak işaretler.
+
+Bilmeniz gerekenler:
+
+- Harita desenle çalışır (Spring ve JAX-RS uçları, Express/Nest rotaları, Feign, fetch/axios). Adresler
+  bir sabitler dosyasından ya da üretilmiş bir istemciden geliyorsa kaçırabilir; kaçırdığını
+  "eşleşen uç bulunamadı" diye yazar ve Copilot elle arar.
+- Koddan çıkan şey kodun **ne yaptığıdır**. Kuralın doğru olup olmadığına siz karar verirsiniz: tablo
+  `Onay: bekliyor` ile yazılır, siz gözden geçirince `Onay: evet` olur. Onaysız senaryo yazılmaz.
+- BFF ve BE projelerinde hiçbir dosya değiştirilmez.
 
 ### Veri katmanı nasıl çalışır
 
@@ -336,6 +396,10 @@ bağlantı bilgisi ve şifre kit'te yoktur, yetkiler bugünkü testlerinizle ayn
 | `TestData.findOne(tarif, db, şema, sql)` | İlk satırı döndürür. Satır yoksa senaryo `veri-bulunamadi` ile düşer. |
 | `TestData.find(db, şema, sql)` | Satır listesi. Yalnızca `SELECT` çalıştırır. |
 | `TestData.insert(db, şema, insertSql, deleteSql)` | Satır ekler ve silme komutunu kaydeder. |
+
+Üçünün de kaynak adıyla çalışan kısa biçimi vardır; yeni kod bunu kullanır:
+`TestData.findOne(tarif, "musteri", sql)`, `TestData.find("musteri", sql)`,
+`TestData.insert("musteri", insertSql, deleteSql)`. Tanımlı olmayan bir ad `db-izin-yok` ile düşer.
 
 Güvenceler:
 
@@ -354,6 +418,7 @@ node tools/db.mjs --artik --temizle   kalanları sil
 Yalnızca tablo yapısını: kolon adları, tipler, zorunlu kolonlar, anahtarlar. Satır görmez.
 
 ```
+node tools/db.mjs --yapi --kaynak <ad> --tablo T1,T2
 node tools/db.mjs --yapi --db <veritabanı> --sema <şema> --tablo T1,T2
 node tools/db.mjs --yapi              şimdiye kadar okunanlar (heal-db-yapi.json)
 node tools/db.mjs --tarifler          test kaynaklarındaki adlandırılmış veri metotları
@@ -370,8 +435,10 @@ görünümleri sorgulanır; test kullanıcısının bunları okuma yetkisi olmal
 - Koşu kayıtları (`heal-logs/`): projenin SQL yardımcısı sorguları ya da cevapları konsola yazıyorsa
   bunlar kayda da girer. Kayıtlar temizlenir (adres, yol, uzun sayılar), ama sorgu sonucu yazdıran bir
   yardımcınız varsa iş testlerinin kayıtlarını paylaşmadan önce okuyun.
-- `heal-db-yapi.json` ve `is-kurallari/`: tablo, kolon ve kural adlarını içerir; veri içermez ama
-  kuruma aittir.
+- `heal-db-yapi.json` ve `is-kurallari/`: tablo, kolon ve kural adlarını, kural tablosu ayrıca kod
+  yollarını içerir; veri içermez ama kuruma aittir.
+- Uç haritasının çıktısı dosya yolları ve adresler içerir; fotoğrafını çekmeyin. Kayda yalnızca
+  sayılar yazılır.
 
 Yeni hata sınıfları: `veri-bulunamadi`, `db-hatasi`, `db-izin-yok`. Üçünde de onarma uygulanmaz;
 `engeller.md` dosyasına yazılır.

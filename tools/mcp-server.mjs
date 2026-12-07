@@ -110,11 +110,31 @@ const TOOLS = [
     name: 'heal_db_schema',
     description: 'Structure of database tables for writing business tests: column names, types, required columns, keys. Never returns rows. With no tables it shows what was read before. Reaches the database through the test project (TestData.Gateway), so it takes as long as one short test run. Only databases in db.allowedDatabases are accepted.',
     properties: {
-      database: text('Database name as the project\'s SQL helper expects it.'),
-      schema: text('Schema (owner) of the tables.'),
+      source: text('Name of a data source from heal.config.json (db.sources), for example "musteri". Use this instead of database and schema when the user names a source.'),
+      database: text('Database name as the project\'s SQL helper expects it. Not needed with source.'),
+      schema: text('Schema (owner) of the tables. Not needed with source.'),
       tables: text('Comma separated table names, for example "CUSTOMER,CARD_LIMIT".')
     },
-    command: input => ['db.mjs', '--yapi', ...(input.tables ? ['--db', input.database ?? '', '--sema', input.schema ?? '', '--tablo', input.tables] : [])]
+    command: input => ['db.mjs', '--yapi', ...(input.tables ? [...(input.source ? ['--kaynak', input.source] : ['--db', input.database ?? '', '--sema', input.schema ?? '']), '--tablo', input.tables] : [])]
+  },
+  {
+    name: 'heal_business_status',
+    description: 'Checklist for business tests, in order: data class, kit steps, gateway, allowed databases, named data sources, table structures read, BFF/BE code, rule table and its approval. Says which step is next. Call this first whenever the user asks for a business test, and again after each step.',
+    properties: { page: text('Page name, to also check its rule table (is-kurallari/<page>.md).') },
+    command: input => ['db.mjs', '--durum', ...(input.page ? ['--sayfa', input.page] : [])]
+  },
+  {
+    name: 'heal_db_sources',
+    description: 'The named data sources (name -> database and schema) the user defined in the panel. Use the name the user says; never guess a database or schema.',
+    properties: {},
+    command: () => ['db.mjs', '--kaynaklar']
+  },
+  {
+    name: 'heal_layer_map',
+    description: 'For business rules: follows a page\'s service calls from the UI code to the BFF endpoint and on to the BE endpoint, and lists for each endpoint where validations, permission checks, thrown errors and SQL are (file and line). Pattern based; what it cannot match it says so and you search by hand.',
+    properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".') },
+    required: ['entry'],
+    command: input => ['uc-haritasi.mjs', '--entry', input.entry]
   },
   {
     name: 'heal_data_recipes',

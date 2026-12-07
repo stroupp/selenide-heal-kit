@@ -29,7 +29,8 @@
   "db": {
     "gatewayClass": "",
     "dialect": "oracle",
-    "allowedDatabases": []
+    "allowedDatabases": [],
+    "sources": []
   },
 
   "maskWords": []

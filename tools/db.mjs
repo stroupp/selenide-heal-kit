@@ -5,7 +5,11 @@
 //       Table structure only: column names, types, keys. Runs the kit scenario @heal-db-schema
 //       through the project's own test command, so the database is reached the same way the
 //       tests reach it (TestData.Gateway). Result is cached in heal-db-yapi.json.
+//   node tools/db.mjs --yapi --kaynak <name> --tablo T1,T2
+//       The same, with a named source from heal.config.json (db.sources) instead of database and schema.
 //   node tools/db.mjs --yapi                     what is cached so far
+//   node tools/db.mjs --kaynaklar                the named sources
+//   node tools/db.mjs --durum [--sayfa <page>]   what is ready for business tests and what is missing
 //   node tools/db.mjs --artik                    rows inserted by tests and not removed (count per table)
 //   node tools/db.mjs --artik --temizle          remove them (runs @heal-db-cleanup)
 //   node tools/db.mjs --tarifler                 named data recipes found in the test sources
@@ -23,7 +27,9 @@ const cacheFile = path.join(testsRoot, 'heal-db-yapi.json');
 const ledgerFile = path.join(testsRoot, 'heal-db-defter.jsonl');
 const NAME = /^[A-Za-z0-9_$#]+$/;
 
-if (options.tarifler) recipes();
+if (options.durum) status();
+else if (options.kaynaklar) sources();
+else if (options.tarifler) recipes();
 else if (options.artik) leftovers();
 else structure();
 
@@ -47,8 +53,13 @@ function failureOf(output) {
 function structure() {
   const cache = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : {};
   if (typeof options.tablo === 'string') {
-    const database = String(options.db ?? '');
-    const schema = String(options.sema ?? '');
+    const source = typeof options.kaynak === 'string' ? (settings.db.sources ?? []).find(item => item.name.toLowerCase() === options.kaynak.toLowerCase()) : undefined;
+    if (typeof options.kaynak === 'string' && !source) {
+      console.error(`"${options.kaynak}" adlı veri kaynağı yok. Tanımlı kaynaklar: ${(settings.db.sources ?? []).map(item => item.name).join(', ') || 'yok'}. Panelde "Veri kaynakları" alanına ekleyin.`);
+      process.exit(2);
+    }
+    const database = String(source?.database ?? options.db ?? '');
+    const schema = String(source?.schema ?? options.sema ?? '');
     const tables = options.tablo.split(',').map(name => name.trim().toUpperCase()).filter(Boolean);
     if (!database || !schema || tables.length === 0 || ![database, schema, ...tables].every(name => NAME.test(name))) {
       console.error('Kullanım: node tools/db.mjs --yapi --db <veritabanı> --sema <şema> --tablo T1,T2 (adlar yalnızca harf, rakam, _)');
@@ -94,6 +105,69 @@ function print(tables) {
       console.log(`  ${column.name.padEnd(30)} ${`${column.type}${length}`.padEnd(22)} ${column.nullable ? 'boş olabilir' : 'ZORUNLU'}${key}${reference}${unique}`);
     }
   }
+}
+
+function sources() {
+  const list = settings.db.sources ?? [];
+  if (list.length === 0) {
+    console.log('Tanımlı veri kaynağı yok. Panelde "Veri kaynakları" alanına ad=VERITABANI.SEMA biçiminde ekleyin (heal.config.json: db.sources).');
+    return;
+  }
+  console.log('VERİ KAYNAKLARI (Java: TestData.find("<ad>", sql); araç: --kaynak <ad>)');
+  for (const item of list) {
+    const allowed = (settings.db.allowedDatabases ?? []).some(name => name.toLowerCase() === String(item.database).toLowerCase());
+    console.log(`  ${String(item.name).padEnd(20)} ${item.database}.${item.schema}${allowed ? '' : '   (UYARI: veritabanı izinli listede değil)'}`);
+  }
+}
+
+/** Readiness for business tests, in the order the steps are done. */
+function status() {
+  const javaRoot = path.join(testsRoot, settings.javaTestRoot);
+  const javaFiles = walk(javaRoot);
+  const read = file => readFileSync(file, 'utf8');
+  const testData = javaFiles.find(file => path.basename(file) === 'TestData.java');
+  const dbSteps = javaFiles.find(file => /TestData\.cleanup\(\)/.test(read(file)));
+  const feature = walkAll(path.join(testsRoot, settings.featureRoot)).find(file => /@heal-db-schema/.test(read(file)));
+  const gatewayName = settings.db.gatewayClass || '';
+  const gatewayFile = gatewayName ? javaFiles.find(file => path.basename(file, '.java') === gatewayName.split('.').pop()) : undefined;
+  const allowed = settings.db.allowedDatabases ?? [];
+  const named = settings.db.sources ?? [];
+  const cached = existsSync(cacheFile) ? Object.keys(JSON.parse(read(cacheFile))) : [];
+  const page = typeof options.sayfa === 'string' ? options.sayfa : undefined;
+  const rulesDir = path.join(testsRoot, 'is-kurallari');
+  const ruleFiles = existsSync(rulesDir) ? readdirSync(rulesDir).filter(name => name.endsWith('.md')) : [];
+  const pageRules = page ? ruleFiles.find(name => name.toLowerCase() === `${page.toLowerCase()}.md`) : undefined;
+  const approved = pageRules ? /^Onay:\s*evet/im.test(read(path.join(rulesDir, pageRules))) : false;
+  const layer = key => (process.env[key] ? (existsSync(process.env[key]) ? 'var' : 'klasör bulunamadı') : 'verilmedi');
+  const ledger = existsSync(ledgerFile) ? read(ledgerFile).split(/\r?\n/).filter(Boolean).length : 0;
+
+  const steps = [
+    ['1', 'Veri sınıfı (TestData.java)', Boolean(testData), 'kit deposundan support/TestData.java kopyalanır'],
+    ['2', 'Kit adımları (HealDbSteps.java, heal-db.feature)', Boolean(dbSteps && feature), 'kit deposundan steps/HealDbSteps.java ve features/heal-db.feature kopyalanır'],
+    ['3', 'Gateway sınıfı (db.gatewayClass)', Boolean(gatewayName && gatewayFile), gatewayName ? 'ayardaki sınıf test kaynaklarında yok' : '/veri-kurulumu yazar ve ayarı doldurur'],
+    ['4', `İzinli test veritabanları (${allowed.length})`, allowed.length > 0, 'panelde "İzinli test veritabanları" alanı'],
+    ['5', `Veri kaynakları (${named.map(item => item.name).join(', ') || 'yok'})`, named.length > 0, 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA'],
+    ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db_schema ile ihtiyaç duyulan tablolar okunur'],
+    ['7', `BFF kodu: ${layer('HEAL_BFF_ROOT')}, BE kodu: ${layer('HEAL_BE_ROOT')}`, layer('HEAL_BFF_ROOT') === 'var' || layer('HEAL_BE_ROOT') === 'var', 'isteğe bağlı; panelde BFF ve BE klasörleri. Yoksa kurallar yalnızca UI kodundan ve kullanıcıdan gelir'],
+    ['8', page ? `Kural tablosu (is-kurallari/${page}.md)` : `Kural tabloları (${ruleFiles.length})`, page ? Boolean(pageRules) : ruleFiles.length > 0, '/is-kurallari-cikar <sayfa>'],
+    ...(page ? [['9', 'Kural tablosu kullanıcı tarafından onaylandı', approved, 'kullanıcı tabloyu gözden geçirir; dosyanın başına "Onay: evet" yazılır']] : [])
+  ];
+  console.log('İŞ TESTİ HAZIRLIĞI' + (page ? ` (sayfa: ${page})` : ''));
+  for (const [no, label, ok, fix] of steps) {
+    console.log(`  [${ok ? 'TAMAM' : 'EKSİK'}] ${no}. ${label}${ok ? '' : `\n          -> ${fix}`}`);
+  }
+  if (ledger > 0) console.log(`  [UYARI] Testlerden kalan ${ledger} kayıt var: node tools/db.mjs --artik`);
+  const next = steps.find(step => !step[2] && step[0] !== '7');
+  console.log(next ? `Sıradaki adım: ${next[0]}. ${next[1]}` : 'Hazır: senaryolar yazılabilir.');
+  journal({ tool: 'db', action: 'durum', page, ready: steps.filter(step => step[2]).length, total: steps.length, next: next?.[0] });
+}
+
+function walkAll(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap(name => {
+    const entry = path.join(dir, name);
+    return statSync(entry).isDirectory() ? walkAll(entry) : [entry];
+  });
 }
 
 function leftovers() {

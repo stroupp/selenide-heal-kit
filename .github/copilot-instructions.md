@@ -63,8 +63,15 @@ yazarken de aynı kurala uy. Varsayılan:
 
 ## İş testleri ve veritabanı
 
-Akış: `/is-kurallari-cikar` (kuralları koddan çıkar, kullanıcı onaylar) → `/is-testi-yaz`. Veri katmanı
-bir kez `/veri-kurulumu` ile kurulur.
+Kullanıcı bir iş testi istediğinde (komutla ya da düz cümleyle) önce `heal_business_status` aracını
+çağır ve `/is-testi-yaz` komutundaki dokuz adımı sırayla uygula: durum → veri katmanı → veri
+kaynakları → kurallar → kullanıcı onayı → tablo yapısı → veri tarifleri → senaryolar ve koşu →
+temizlik ve özet. Adım atlama; onay adımında dur.
+
+- Kurallar için `heal_layer_map` ile UI → BFF → BE zincirini çıkar; gösterdiği satırları okuyup
+  doğrula. Kaynağını (`dosya:satır`) gösteremediğin kuralı yazma, kullanıcıya sor.
+- Veritabanı ve şema adını tahmin etme. Kullanıcının söylediği kaynak adını kullan
+  (`heal_db_sources`; Java: `TestData.find("<kaynak>", sql)`; araç: `source`).
 
 - Veritabanına yalnızca `TestData` üzerinden eriş (`find`, `findOne`, `insert`). Projenin SQL
   yardımcısını step ya da Page Object içinden doğrudan çağırma.

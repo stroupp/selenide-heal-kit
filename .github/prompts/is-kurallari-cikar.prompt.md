@@ -5,40 +5,62 @@ description: Bir sayfanın iş kurallarını UI, BFF ve BE kodundan çıkarır v
 
 # İş kurallarını çıkar
 
-Girdi: sayfanın adı ya da bileşen dosyası. Çalışma alanında UI projesi, varsa BFF ve BE projeleri açık olmalı.
+Girdi: sayfanın adı ya da bileşen dosyası. UI klasörü (`HEAL_UI_ROOT`) ve varsa BFF ile BE klasörleri
+(`HEAL_BFF_ROOT`, `HEAL_BE_ROOT`) panelde tanımlı olmalı.
 
-Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut hiçbir dosyayı değiştirmez,
-yalnızca `is-kurallari/<sayfa>.md` dosyasını yazar.
+Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut yalnızca
+`is-kurallari/<sayfa>.md` dosyasını yazar.
 
 ## Kurallar
 
-- BFF ve BE projelerinde **hiçbir dosyayı değiştirme**; yalnızca oku.
+- UI, BFF ve BE projelerinde **hiçbir dosyayı değiştirme**; yalnızca oku.
 - Veritabanından satır okuma. Tablo yapısı gerekiyorsa `heal_db_schema` aracını kullan.
 - Koddan çıkardığın şey kodun **ne yaptığıdır**, ne yapması gerektiği değil. Emin olmadığın her kuralı
-  "emin değilim" diye işaretle; tahmini kural diye yazma.
+  işaretle; tahmini kural diye yazma.
+- Her kuralın **kaynağını** yaz (`dosya:satır`). Kaynağını gösteremediğin kuralı tabloya koyma;
+  "sorulacaklar" listesine yaz.
 - Müşteri verisi, gerçek isim, hesap ya da kimlik numarası yazma.
+- `is-kurallari/` klasörü kod yolları içerir: banka dışına çıkacak bir rapora ya da kayda kopyalama.
 
 ## Adımlar
 
-1. **Sayfanın çağrılarını bul.** UI bileşeninde ve alt bileşenlerinde servis çağrılarını (fetch, axios,
-   query hook'ları) listele: uç adresi, metodu, hangi kullanıcı eylemiyle tetiklendiği.
-2. **BFF'te izle.** Her ucun controller'ını, yaptığı doğrulamaları, yetki kontrollerini ve BE'ye
-   yaptığı çağrıyı bul.
-3. **BE'de izle.** Servis katmanındaki koşulları, hata kodlarını ve mesajlarını, yazdığı ya da okuduğu
-   tabloları bul.
-4. **UI'daki kuralları ekle.** Zorunlu alanlar, biçim ve sınır kontrolleri, bir seçime bağlı olarak
-   açılan ya da kapanan alanlar, yetkiye göre gizlenen düğmeler.
-5. **Tabloyu yaz.** `is-kurallari/<sayfa>.md` dosyasına:
+1. **Haritayı çıkar.** `heal_layer_map` aracını sayfanın giriş dosyasıyla çağır
+   (terminal: `node tools/uc-haritasi.mjs --entry <sayfa dosyası>`). Çıktı her servis çağrısı için
+   zinciri verir: UI satırı → BFF ucu → çağırdığı servis yöntemleri → BE ucu → onun servisleri; her
+   halkada doğrulama, yetki, hata, koşul ve veri satırlarının numaraları.
+2. **Eşleşmeyenleri elle bul.** Harita desenle çalışır ve kaçırabilir. "eşleşen uç bulunamadı" ya da
+   "BE çağrısı bulunamadı" dediği her çağrı için adresin son bölümleriyle ve istemci adıyla arama yap.
+   Bulamazsan tabloya değil "sorulacaklar" listesine yaz. Adres hiç çıkmadıysa (sabitler dosyası,
+   üretilmiş istemci) servis modülünü açıp çağrıları oradan izle.
+3. **Gösterilen satırları oku.** Haritanın verdiği satırları dosyada aç ve her birinden kuralı çıkar:
+   - *doğrulama:* hangi alan, hangi sınır ya da biçim, ihlalde ne oluyor
+   - *yetki:* hangi rol ya da yetki, yoksa ne oluyor
+   - *koşul / hata:* hangi durumda hangi hata kodu ya da mesajı dönüyor
+   - *veri:* hangi tablo okunuyor ya da yazılıyor, hangi koşulla
+   Hata kodunun ekranda hangi mesaja dönüştüğünü UI tarafında (hata yakalama, çeviri anahtarları) bul.
+4. **UI'daki kuralları ekle.** Sayfanın ve alt bileşenlerinin kodunda: zorunlu alanlar, biçim ve sınır
+   kontrolleri, bir seçime bağlı açılan ya da kapanan alanlar, yetkiye göre gizlenen düğmeler,
+   gönderimden önceki kontroller.
+5. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
+   yaz. Katmanlar **çelişiyorsa** (UI 20'ye izin veriyor, BE 10'da hata veriyor) bunu ayrı bir satır
+   olarak "çelişki" notuyla yaz: en değerli test adayı budur.
+6. **Tabloyu yaz.** `is-kurallari/<sayfa>.md`:
 
-   | No | Kural | Koşul | Beklenen sonuç | Katman | Kaynak | Gereken veri | Güven |
-   |---|---|---|---|---|---|---|---|
-   | K01 | En fazla 20 kolon seçilebilir | 21. kolon seçilir | Uyarı çıkar, seçim eklenmez | UI | `dosya:satır` | yok | yüksek |
+   | No | Kural | Koşul | Beklenen sonuç | Katman | Kaynak | Gereken veri | Güven | Test |
+   |---|---|---|---|---|---|---|---|---|
+   | K01 | En fazla 20 kolon seçilebilir | 21. kolon seçilir | Uyarı çıkar, seçim eklenmez | UI | `dosya:satır` | yok | yüksek | |
 
-   - **Katman:** kuralın uygulandığı yer (UI, BFF, BE). Aynı kural birden çok katmandaysa hepsini yaz.
-   - **Gereken veri:** senaryonun çalışması için veritabanında ne olmalı ("aktif fonu olan müşteri").
-     Veri gerekiyorsa hangi tablolar olduğunu yaz.
-   - **Güven:** yüksek (koşul ve sonuç kodda açık), orta, düşük (tahmin).
-6. **Kullanıcıya sun.** Tabloyu göster ve şunları sor: hangi kurallar yanlış, hangileri eksik, hangileri
-   test edilmeye değer. Kullanıcı onaylamadan senaryo yazma.
+   - **Beklenen sonuç:** ekranda görülebilen sonuç (mesaj, kapalı düğme, listedeki değer). Yalnızca
+     veritabanında görülebiliyorsa onu yaz.
+   - **Gereken veri:** senaryonun çalışması için veritabanında ne olmalı ve hangi tablolarda.
+   - **Güven:** yüksek (koşul ve sonuç kodda açık), orta, düşük (zincirin bir halkası okunamadı).
+   - **Test:** boş bırak; kullanıcı dolduracak.
+
+   Tablonun altına iki liste: **Sorulacaklar** (kaynağı bulunamayan, eşleşmeyen çağrılar) ve
+   **Okunamayan katmanlar** (klasörü verilmemiş BFF/BE).
+
+   Dosyanın ilk satırı `Onay: bekliyor` olsun.
+7. **Kullanıcıya sun.** Tabloyu göster ve sor: hangi kurallar yanlış, hangileri eksik, hangileri test
+   edilecek. Kullanıcı onaylayınca ilk satırı `Onay: evet (<tarih>)` yap. Onaysız senaryo yazma.
 
 Onaydan sonraki adım: `/is-testi-yaz <sayfa>`.

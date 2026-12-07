@@ -59,6 +59,49 @@ public final class TestData {
         gateway = custom;
     }
 
+    /** Rows of a SELECT from a named source ("db.sources" in heal.config.json). */
+    public static List<Map<String, String>> find(String source, String sql) {
+        String[] place = source(source);
+        return find(place[0], place[1], sql);
+    }
+
+    /** The first row of a SELECT from a named source; fails with a clear message when there is none. */
+    public static Map<String, String> findOne(String what, String source, String sql) {
+        String[] place = source(source);
+        return findOne(what, place[0], place[1], sql);
+    }
+
+    /** Inserts a row into a named source and remembers the DELETE that removes it. */
+    public static void insert(String source, String insertSql, String deleteSql) {
+        String[] place = source(source);
+        insert(place[0], place[1], insertSql, deleteSql);
+    }
+
+    /** Database and schema of a named source. */
+    public static String[] source(String name) {
+        String list = setting("sources", "");
+        Matcher object = Pattern.compile("\\{[^{}]*\\}").matcher(list);
+        while (object.find()) {
+            String text = object.group();
+            if (field(text, "name").equalsIgnoreCase(name)) {
+                return new String[] {field(text, "database"), field(text, "schema")};
+            }
+        }
+        // Short form, as typed in the panel or given with -Dheal.db.sources: name=DATABASE.SCHEMA, ...
+        Matcher pair = Pattern.compile("([\\w-]+)\\s*=\\s*([\\w$#]+)\\.([\\w$#]+)").matcher(list);
+        while (pair.find()) {
+            if (pair.group(1).equalsIgnoreCase(name)) {
+                return new String[] {pair.group(2), pair.group(3)};
+            }
+        }
+        throw new IllegalStateException("HEAL-DB izin-yok: '" + name + "' adli veri kaynagi heal.config.json icinde (db.sources) tanimli degil");
+    }
+
+    private static String field(String object, String key) {
+        Matcher matcher = Pattern.compile("\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").matcher(object);
+        return matcher.find() ? matcher.group(1) : "";
+    }
+
     /** Rows of a SELECT. Empty list when nothing matches. */
     public static List<Map<String, String>> find(String database, String schema, String sql) {
         allow(database);

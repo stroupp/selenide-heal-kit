@@ -26,13 +26,13 @@ public class DataDemoSteps {
     public void theStoredCardLimitOfTheTestCustomerIs(int limit) {
         // -Ddata.demo.missing=true looks for a customer that does not exist, to show the "no data" failure.
         int customer = Boolean.getBoolean("data.demo.missing") ? 1 : 900001;
-        Map<String, String> row = TestData.findOne("kart limiti olan test musterisi", DB, SCHEMA,
+        Map<String, String> row = TestData.findOne("kart limiti olan test musterisi", "demo",
             "SELECT LIMIT_AMOUNT FROM CRM.CARD_LIMIT WHERE CUSTOMER_ID = " + customer);
         assertEquals((int) Double.parseDouble(row.get("LIMIT_AMOUNT")), limit);
     }
 
     @Then("no test customer is left in the database")
     public void noTestCustomerIsLeftInTheDatabase() {
-        assertEquals(TestData.find(DB, SCHEMA, "SELECT ID FROM CRM.CUSTOMER WHERE ID = 900001").size(), 0);
+        assertEquals(TestData.find("demo", "SELECT ID FROM CRM.CUSTOMER WHERE ID = 900001").size(), 0);
     }
 }

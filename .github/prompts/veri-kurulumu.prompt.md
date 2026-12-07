@@ -32,17 +32,21 @@ description: İş testleri için veri katmanını kurar: TestData, projenin SQL 
    "db": {
      "gatewayClass": "<paket>.ProjectGateway",
      "dialect": "oracle",
-     "allowedDatabases": ["<kullanıcının verdiği test veritabanı adları>"]
+     "allowedDatabases": ["<kullanıcının verdiği test veritabanı adları>"],
+     "sources": [{ "name": "<kısa ad>", "database": "<veritabanı>", "schema": "<şema>" }]
    }
    ```
 
-   Veritabanı adlarını kullanıcıya sor; tahmin etme. Canlı ortam adı yazma.
+   Veritabanı adlarını kullanıcıya sor; tahmin etme. Canlı ortam adı yazma. Kaynakları (`sources`)
+   kullanıcı Heal Kit panelindeki *Veri kaynakları* alanından da girebilir (`ad=VERITABANI.SEMA`);
+   panelde girilmişse üzerine yazma.
 5. **`.gitignore`.** `heal-db-defter.jsonl` ve `heal-db-yapi.json` satırlarını ekle.
 6. **Dene.** Kullanıcıdan bildiği bir tablo adı iste ve `heal_db_schema` aracını çağır
-   (terminal: `node tools/db.mjs --yapi --db <veritabanı> --sema <şema> --tablo <TABLO>`).
+   (`source: <kaynak adı>`; terminal: `node tools/db.mjs --yapi --kaynak <ad> --tablo <TABLO>`).
    Kolon listesi geliyorsa kurulum tamamdır. Gelmiyorsa çıktıdaki sınıfa bak:
    - "kit senaryosu bulunamadı": 1. adımdaki dosyalar eksik ya da glue yolu `steps` paketini kapsamıyor.
    - `db-hatasi`: gateway yardımcıyı yanlış çağırıyor ya da kullanıcının sözlük görünümlerini
      (`ALL_TAB_COLUMNS`) okuma yetkisi yok.
-   - `izin-yok`: veritabanı adı `allowedDatabases` listesinde değil.
-7. **Özet.** Hangi sınıf yazıldı, hangi veritabanlarına izin verildi, deneme sonucu.
+   - `izin-yok`: veritabanı adı `allowedDatabases` listesinde değil ya da kaynak adı tanımlı değil.
+7. **Özet.** Hangi sınıf yazıldı, hangi veritabanlarına izin verildi, hangi kaynaklar tanımlı, deneme
+   sonucu. Son olarak `heal_business_status` çıktısını göster.
