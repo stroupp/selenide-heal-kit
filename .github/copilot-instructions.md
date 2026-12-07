@@ -78,6 +78,10 @@ temizlik ve özet. Adım atlama; onay adımında dur.
 - Test kodu veritabanına projenin yöntemiyle ulaşır: test projesinde `TestData.java` varsa onunla,
   yoksa projenin mevcut SQL yardımcısıyla ve mevcut testlerdeki kalıpla. Test projesine kit dosyası
   kopyalama.
+- Servis cevaplarını yalnızca kit araçlarıyla gör: `heal_service_record` ve `heal_service_profile`
+  (maskeli profil), `heal_service_ask` (yerel modelin süzülmüş yorumu). Kayıt dosyasını açma, servis
+  cevabını terminale, sohbete ya da test çıktısına yazdırma. Servise bağlı doğrulamalarda sabit değer
+  yerine `ServiceCalls.last(...)` ile o anki cevabı kullan.
 - Her ekleme kendi `DELETE ... WHERE ...` komutuyla yazılır ve senaryo düşse de çalışacak bir hook'ta
   silinir (`TestData` varsa bunu kit'in hook'u yapar).
   Mevcut kayıtları `UPDATE` ya da `DELETE` ile değiştirme.

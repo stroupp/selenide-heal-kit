@@ -127,6 +127,23 @@ sonucu doğrular: önce ekranda, sonra gerekiyorsa veritabanında (`TestData.fin
 ile `@is` etiketini ver. BFF ya da BE katmanındaki bir kuralın sonucu da ekrandan doğrulanır (hata
 mesajı, kapalı düğme, listede görünen değer).
 
+**Servisin döndürdüğüne bağlı kurallar** için sabit değer bekleme; senaryo o an gelen cevabı okusun.
+Test projesinde `ServiceCalls.java` olmalı (hooks paketi; yoksa kullanıcıdan kit deposundan
+kopyalamasını iste):
+
+```java
+ServiceCalls.start();                                   // sayfaya gitmeden önce, ya da adımın başında
+Map<String, Object> answer = ServiceCalls.last("/adres-parcasi").json();   // çağrıyı bekler
+for (Map<String, Object> item : (List<Map<String, Object>>) answer.get("liste")) {
+    // her eleman için: ekranda karşılığı var mı, koduna göre doğru mu gösteriliyor
+}
+```
+
+- Döngü, kuralın her dalını ayrı doğrulasın (kod A ise şu görünür, değilse görünmez).
+- Liste boşsa senaryo sessizce geçmesin: boş liste ayrı bir kuraldır, yoksa açık bir hata ver.
+- Cevaptaki değerleri konsola ya da rapora yazdırma; hata mesajında alan adı ve kod yeter.
+- Kayıtta hiç gelmeyen kodlar için senaryo yazma; özetin sonunda "veri gerekiyor" diye listele.
+
 Sonra `heal_run_and_heal` (etiket: sayfanın etiketi). Sonucu sınıfına göre ele al:
 
 | Sınıf | Anlamı | Ne yap |

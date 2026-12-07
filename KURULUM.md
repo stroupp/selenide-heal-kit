@@ -338,7 +338,7 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.6.5 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.5.vsix`). Eskisini kaldırmaya
+Eklentinin 0.7.0 sürümü gerekir (`vscode-extension/dist/heal-kit-0.7.0.vsix`). Eskisini kaldırmaya
 gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek"). **Test projesine dosya kopyalamak
 gerekmez.**
 
@@ -389,6 +389,62 @@ yardımcınızın adı kullanılır; kaynak tanımı yalnızca kit'in okuması i
 Her ekleme kendi silme komutuyla yazılır ve senaryo düşse de çalışacak bir hook'ta silinir.
 Eklenenlerin otomatik silinmesini ve yarıda kalan koşuların kaydını isterseniz `TestData` sınıfını
 kullanabilirsiniz (aşağıda "İsteğe bağlı: TestData"); zorunlu değildir.
+
+### Servisin döndürdüğüne bağlı kurallar
+
+Bazı kurallar kodu okuyarak çıkmaz: sayfa bir servisten liste alır ve ekran o listedeki kodlara,
+bayraklara, tutarlara göre değişir. Bunun için üç araç var.
+
+**1. Kayıt.** `ServiceCalls.java` dosyasını test projesinin `hooks` paketine kopyalayın (paket satırını
+düzeltin; `FailureHooks.java` ile aynı yer). Sonra:
+
+```
+node tools/servis.mjs --kaydet --etiket @sayfa
+```
+
+Sayfanın senaryoları koşarken tarayıcıdaki her servis çağrısı kaydedilir (Edge ve Chrome'da sayfa
+yüklenirken yapılan çağrılar dahil). Kayıt proje klasörünün **dışında**, kullanıcının geçici
+klasöründe durur.
+
+**2. Profil: Copilot'un gördüğü.** Değerler değil, şekil:
+
+```
+GET /api/accounts   (1 çağrı, durum 200)
+  accounts            liste        3 eleman
+  accounts[].type     metin        kod: CHK, DEP, SAV
+  accounts[].balance  sayı         değerler: 0, 12500, 48000
+  accounts[].blocked  evet/hayır   evet: 1, hayır: 2
+  accounts[].iban     metin        GİZLİ (3 farklı değer, uzunluk 26..26)
+```
+
+Kod niteliğindeki kısa alanlar, sayılar, tarihler ve evet/hayır alanları görünür. Adı kimlik bilgisi
+çağrıştıran alanlar (ad, numara, hesap, kart, IBAN, telefon, e-posta, adres, açıklama ...), serbest
+metinler ve yedi haneden uzun rakam dizisi içeren her alan gizlenir. Kural adla çalışır ve kaçırabilir:
+gizlenmesi gereken bir alan görünüyorsa adını panelde *Servis profilinde gizlenecek alanlar* alanına
+yazın. Sayıların da görünmemesi için *Servis profilinde gösterilen* alanına `shape` yazın.
+
+**3. Yorum: yerel model.** Panelde *Servis verisini yerel LLM yorumlasın* alanına `evet` yazarsanız
+Copilot yerel modele soru sorabilir ("bloke kayıtlarda ortak olan ne?"). Yerel model cevapların **tam
+değerlerini** okur; Copilot'a yalnızca modelin cevabı gider ve gizli alanların değerleri cevaptan
+kesilir. Yerel model banka içinde çalışmıyorsa bu ayarı açmayın.
+
+```
+node tools/servis.mjs --profil [--uc <adres parçası>]
+node tools/servis.mjs --sor "<soru>" [--uc <adres parçası>]
+```
+
+**Testte.** Senaryo sabit değer beklemez, o an gelen cevabı okur:
+
+```java
+Map<String, Object> answer = ServiceCalls.last("/api/accounts").json();
+```
+
+ve listedeki her eleman için ekranı doğrular. Servisin döndürdüğü liste yarın değişse de senaryo
+geçerli kalır.
+
+Sınırlar: tarayıcı, BFF'in arkadaki servislere yaptığı çağrıları görmez; görünen, BFF'in sayfaya
+döndürdüğü cevaptır. Yerel modelin söylediği bir yorumdur; kural tablosuna koddaki karşılığı bulununca
+ya da siz doğrulayınca girer.
 
 ### Bağlantıyı denemek
 

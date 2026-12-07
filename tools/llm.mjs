@@ -47,7 +47,7 @@ export async function listModels() {
  * One chat call. Never throws. `logRequest` is what goes to the run log instead of the messages
  * themselves, for callers whose messages hold project code.
  */
-export async function chat(messages, { maxTokens, timeoutMs = 90000, title = 'LLM', logRequest } = {}) {
+export async function chat(messages, { maxTokens, timeoutMs = 90000, title = 'LLM', logRequest, logResponse = true } = {}) {
   const body = { model: process.env.HEAL_LLM_MODEL ?? 'default', temperature: 0, messages };
   if (maxTokens) body.max_tokens = maxTokens;
   const size = messages.reduce((sum, message) => sum + message.content.length, 0);
@@ -60,7 +60,7 @@ export async function chat(messages, { maxTokens, timeoutMs = 90000, title = 'LL
     });
     const text = await response.text();
     const ms = Date.now() - started;
-    runLog(`HTTP ${response.status}, ${ms} ms, ${text.length} karakter\n${text.slice(0, 6000)}`, `${title} cevap`);
+    runLog(`HTTP ${response.status}, ${ms} ms, ${text.length} karakter\n${logResponse || !response.ok ? text.slice(0, 6000) : '(cevap kayda yazilmadi)'}`, `${title} cevap`);
     let json;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
     const message = json?.choices?.[0]?.message;

@@ -136,6 +136,26 @@ const TOOLS = [
     command: input => ['db.mjs', '--baglanti', ...(input.source ? ['--kaynak', input.source] : [])]
   },
   {
+    name: 'heal_service_record',
+    description: 'Runs the scenarios of a tag while the page is recorded, and returns the profile of every service call the page made: field names, types, list sizes, values of code-like fields, number and date ranges. Identity-like fields are hidden. Use it for business rules that depend on what a service returns. Needs ServiceCalls.java in the test project.',
+    properties: { tag: text('Cucumber tag of the page, for example "@accounts".') },
+    required: ['tag'],
+    command: input => ['servis.mjs', '--kaydet', '--etiket', input.tag]
+  },
+  {
+    name: 'heal_service_profile',
+    description: 'The profile of the last recording again, optionally for one endpoint. Costs nothing; no test run.',
+    properties: { endpoint: text('Part of the address, for example "/accounts".') },
+    command: input => ['servis.mjs', '--profil', ...(input.endpoint ? ['--uc', input.endpoint] : [])]
+  },
+  {
+    name: 'heal_service_ask',
+    description: 'Asks the LOCAL model a question about the recorded service answers. The local model reads the full values; you get its conclusion with hidden values cut out. Ask one concrete question at a time ("in which records is the button field false, and what do they have in common?") and ask follow-ups. Its answer is an interpretation: confirm it in the code or with the user before writing a rule. Works only when the user turned it on.',
+    properties: { question: text('The question, in Turkish or English.'), endpoint: text('Part of the address, to limit the data to one endpoint.') },
+    required: ['question'],
+    command: input => ['servis.mjs', '--sor', input.question, ...(input.endpoint ? ['--uc', input.endpoint] : [])]
+  },
+  {
     name: 'heal_layer_map',
     description: 'For business rules: follows a page\'s service calls from the UI code to the BFF endpoint and on to the BE endpoint, and lists for each endpoint where validations, permission checks, thrown errors and SQL are (file and line). Pattern based; what it cannot match it says so and you search by hand.',
     properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".') },

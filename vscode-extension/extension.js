@@ -47,6 +47,9 @@ const CONFIG_FIELDS = [
   { key: 'db.sources', label: 'Veri kaynakları', hint: 'Virgülle: ad=VERITABANI.SEMA. Örnek: musteri=TSTDB.CRM, kart=TSTDB.CARD. Copilot\'a kaynağın adını söylersiniz.', type: 'sources' },
   { key: 'db.allowedDatabases', label: 'İzinli test veritabanları', hint: 'Virgülle. Testler yalnızca bunlara dokunur; canlı ortam adı yazmayın', type: 'list' },
   { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'Boş bırakın. Yalnızca tablo yapısı da projenin SQL yardımcısı üzerinden okunacaksa /veri-kurulumu doldurur', type: 'text' },
+  { key: 'service.askLocalLlm', label: 'Servis verisini yerel LLM yorumlasın', hint: 'evet yazılırsa yerel model servis cevaplarının tam değerlerini okur ve yalnızca süzülmüş yorumu gösterilir. Yalnızca model banka içinde çalışıyorsa açın', type: 'bool' },
+  { key: 'service.values', label: 'Servis profilinde gösterilen', hint: 'masked (varsayılan: kodlar, sayılar, tarihler görünür; kimlik alanları gizli) ya da shape (yalnızca alan adları ve kodlar)', type: 'text' },
+  { key: 'service.hideFields', label: 'Servis profilinde gizlenecek alanlar', hint: 'Virgülle alan adları; yerleşik kurallara ek olarak her zaman gizlenir', type: 'list' },
   { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
 ];
 
@@ -236,6 +239,7 @@ function showValue(value) {
   if (Array.isArray(value)) {
     return value.map(item => (item && typeof item === 'object' ? `${item.name}=${item.database}.${item.schema}` : item)).join(', ');
   }
+  if (typeof value === 'boolean') return value ? 'evet' : '';
   return value ?? '';
 }
 
@@ -335,6 +339,8 @@ function save(message) {
         if (Number.isFinite(Number(raw))) setPath(config, field.key, Number(raw));
       } else if (field.type === 'list') {
         setPath(config, field.key, raw.split(',').map(item => item.trim()).filter(Boolean));
+      } else if (field.type === 'bool') {
+        setPath(config, field.key, /^(evet|true|1|e)$/i.test(raw));
       } else if (field.type === 'sources') {
         setPath(config, field.key, parseSources(raw));
       } else {

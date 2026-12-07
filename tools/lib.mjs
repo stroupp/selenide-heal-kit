@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.6.5';
+export const KIT_VERSION = '0.7.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,6 +78,13 @@ export const DEFAULT_CONFIG = {
   assertableClassPattern: '(error|success|confirm|result|message|alert|toast|summary)',
   // Words that must never appear in logs and reports (company name, package prefix, project code).
   // Each is replaced with <gizli-1>, <gizli-2>...
+  // Recorded service answers (tools/servis.mjs). values: what the profile shows the editor assistant:
+  //   "masked" (field names, codes, numbers, dates, booleans; identity-like fields hidden) or
+  //   "shape" (field names, types and codes only).
+  // askLocalLlm: true lets the LOCAL model read the full answers to interpret them; only its
+  //   filtered conclusion is shown. Turn it on only when the model runs inside your network.
+  // hideFields / showFields: field names to always hide or always show, on top of the built-in rules.
+  service: { values: 'masked', askLocalLlm: false, hideFields: [], showFields: [], llmChars: 12000 },
   maskWords: []
 };
 
@@ -95,7 +102,7 @@ export function config() {
       return cachedConfig;
     }
   }
-  cachedConfig = { ...DEFAULT_CONFIG, ...own, testIdTypes: { ...DEFAULT_CONFIG.testIdTypes, ...(own.testIdTypes ?? {}) }, db: { ...DEFAULT_CONFIG.db, ...(own.db ?? {}) } };
+  cachedConfig = { ...DEFAULT_CONFIG, ...own, testIdTypes: { ...DEFAULT_CONFIG.testIdTypes, ...(own.testIdTypes ?? {}) }, db: { ...DEFAULT_CONFIG.db, ...(own.db ?? {}) }, service: { ...DEFAULT_CONFIG.service, ...(own.service ?? {}) } };
   return cachedConfig;
 }
 

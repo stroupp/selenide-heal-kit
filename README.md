@@ -69,6 +69,7 @@ Copilot için: `.github/copilot-instructions.md` (kurallar) ve `.github/prompts/
 | `node tools/db.mjs --yapi ...` | İş testleri için tablo yapısı (satır okumaz), artık kayıt temizliği, veri tarifleri (KURULUM.md bölüm 12) |
 | `node tools/db.mjs --baglanti` | Veritabanı bağlantısını dener (salt okunur, tabloya dokunmaz) |
 | `node tools/db.mjs --durum [--sayfa <sayfa>]` | İş testi hazırlığı: hangi adım tamam, sıradaki ne |
+| `node tools/servis.mjs --kaydet --etiket @sayfa` | Sayfanın servis çağrılarını kaydeder; değerleri gizlenmiş profilini çıkarır, yerel modele soru sordurur |
 | `node tools/uc-haritasi.mjs --entry <sayfa dosyası>` | İş kuralları için UI → BFF → BE uç haritası: doğrulama, yetki, hata ve veri satırları |
 | `node tools/profil.mjs` | Test ve UI projesinin yapısını kod göstermeden sayılarla çıkarır |
 | `node tools/llm-test.mjs` | Yerel LLM'i uydurma üç onarma vakasıyla dener |

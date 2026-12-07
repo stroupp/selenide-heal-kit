@@ -1,0 +1,8 @@
+{
+  "customer": { "fullName": "Test Person", "customerNo": 90000017, "segment": "GOLD" },
+  "accounts": [
+    { "id": "checking", "name": "Checking account", "type": "CHK", "balance": 12500.0, "currency": "TRY", "blocked": false, "iban": "TR000000000000000000000001", "openedOn": "2021-03-14" },
+    { "id": "savings", "name": "Savings account", "type": "SAV", "balance": 48000.0, "currency": "TRY", "blocked": false, "iban": "TR000000000000000000000002", "openedOn": "2019-11-02" },
+    { "id": "deposit", "name": "Time deposit", "type": "DEP", "balance": 0, "currency": "USD", "blocked": true, "iban": "TR000000000000000000000003", "openedOn": "2024-01-20" }
+  ]
+}

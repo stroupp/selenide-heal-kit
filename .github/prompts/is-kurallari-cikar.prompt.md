@@ -41,10 +41,25 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
 4. **UI'daki kuralları ekle.** Sayfanın ve alt bileşenlerinin kodunda: zorunlu alanlar, biçim ve sınır
    kontrolleri, bir seçime bağlı açılan ya da kapanan alanlar, yetkiye göre gizlenen düğmeler,
    gönderimden önceki kontroller.
-5. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
+5. **Servisten gerçekte ne geldiğine bak.** Kural bir servisin döndürdüğü değere bağlıysa (liste, kod,
+   bayrak, tutar) kodu okumak yetmez. Sayfanın smoke senaryosu varsa `heal_service_record` aracını
+   sayfanın etiketiyle çağır (terminal: `node tools/servis.mjs --kaydet --etiket @sayfa`). Çıktı her
+   çağrının **profilidir**: alan adları, tipler, liste boyu, kod alanlarının aldığı değerler, sayı ve
+   tarih aralıkları. Kimlik niteliğindeki alanlar gizlidir; onları görmeye çalışma.
+   - Profildeki her **kod değeri** ve her **evet/hayır alanı** için UI kodunda karşılığını bul: bu değer
+     geldiğinde ekranda ne değişiyor (satır, rozet, kapalı düğme, ek alan)? Her biri bir kural satırıdır.
+   - Değerler arasındaki ilişkiyi anlamak gerekiyorsa `heal_service_ask` ile yerel modele **tek ve somut**
+     bir soru sor ("blocked alanı evet olan kayıtlarda başka hangi alanlar hep aynı?"). Cevaba göre
+     yeni soru sor. Araç kapalıysa kullanıcıya nasıl açılacağını söyler; ısrar etme, profille devam et.
+   - Yerel modelin cevabı bir yorumdur. Kural tablosuna ancak koddaki karşılığını bulduysan ya da
+     kullanıcı doğruladıysa yaz; aksi halde "sorulacaklar" listesine koy.
+   - Kodda dalı olan ama kayıtta **hiç gelmeyen** değerleri ayrıca listele ("kodda X tipi için dal var,
+     test verisinde X gelmedi"): bunlar için veri gerekir.
+   - Kayıt dosyasını açma, içeriğini terminale yazdırma; yalnızca araçların çıktısını kullan.
+6. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
    yaz. Katmanlar **çelişiyorsa** (UI 20'ye izin veriyor, BE 10'da hata veriyor) bunu ayrı bir satır
    olarak "çelişki" notuyla yaz: en değerli test adayı budur.
-6. **Tabloyu yaz.** `is-kurallari/<sayfa>.md`:
+7. **Tabloyu yaz.** `is-kurallari/<sayfa>.md`:
 
    | No | Kural | Koşul | Beklenen sonuç | Katman | Kaynak | Gereken veri | Güven | Test |
    |---|---|---|---|---|---|---|---|---|
@@ -53,6 +68,7 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    - **Beklenen sonuç:** ekranda görülebilen sonuç (mesaj, kapalı düğme, listedeki değer). Yalnızca
      veritabanında görülebiliyorsa onu yaz.
    - **Gereken veri:** senaryonun çalışması için veritabanında ne olmalı ve hangi tablolarda.
+   - **Kaynak:** servis cevabından çıkan kurallarda uç adresini ve alanı da yaz (`GET /adres, alan: type`).
    - **Güven:** yüksek (koşul ve sonuç kodda açık), orta, düşük (zincirin bir halkası okunamadı).
    - **Test:** boş bırak; kullanıcı dolduracak.
 
@@ -60,7 +76,7 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    **Okunamayan katmanlar** (klasörü verilmemiş BFF/BE).
 
    Dosyanın ilk satırı `Onay: bekliyor` olsun.
-7. **Kullanıcıya sun.** Tabloyu göster ve sor: hangi kurallar yanlış, hangileri eksik, hangileri test
+8. **Kullanıcıya sun.** Tabloyu göster ve sor: hangi kurallar yanlış, hangileri eksik, hangileri test
    edilecek. Kullanıcı onaylayınca ilk satırı `Onay: evet (<tarih>)` yap. Onaysız senaryo yazma.
 
 Onaydan sonraki adım: `/is-testi-yaz <sayfa>`.
