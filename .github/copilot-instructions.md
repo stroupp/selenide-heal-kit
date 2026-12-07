@@ -13,12 +13,36 @@ React micro uygulamalarıdır.
 
 ## Test-id adlandırma
 
-- Kalıp: `<sayfa>-<ne>-<tür>`, küçük harf, tire ile. Örnek: `cards-new-limit-input`.
-- Tür ekleri: `page`, `input`, `select`, `checkbox`, `radio`, `button`, `link`, `message`, `panel`, `item`.
-- Tasarım sistemi bileşenlerinde (kendi shadow root'u olanlar) id bileşenin dış etiketine konur,
-  içindeki elemana değil. İki kat içteki elemana ChromeDriver tıklayamaz.
-- Ortak bir React bileşeninin içine sabit id yazma; id kullanım yerinden prop olarak gelmeli ve bileşen
-  onu DOM'a aktarmalı.
+Kural `heal.config.json` dosyasındadır (`testIdFormat`, `testIdPrefix`, `testIdTypes`); id'leri elle
+yazarken de aynı kurala uy. Varsayılan:
+
+`{proje-öneki}-{sayfa ya da bileşen}-{eleman türü}-{eleman adı}`, örnek: `workflow-history-btn-submit`.
+
+- Küçük harf, tire ile. `workflowHistoryBtnSave` yanlış.
+- Ad anlamlı olmalı, sayı olmamalı. `...-btn-filter` doğru, `...-btn-1` yanlış.
+- Tür sözcükleri: `btn`, `input`, `link`, `select`, `checkbox`, `radio`, `modal`, `dialog`, `table`,
+  `row`, `cell`, `nav`, `menu`, `form`, `fieldset`, `alert` (tür: `alert-success`), `error` (alan: `error-password`).
+- Liste elemanı: `...-item-{index}` ya da benzersiz anahtarla `...-card-{productId}`, `...-row-{userId}`.
+- Durum gerekiyorsa sona eklenir: `...-btn-detailed-filter-expanded` / `-collapsed`.
+- Kısaltma kullanılabilir (`wf-hstry-combobox-sbu`), ama aynı sayfada tutarlı olmalı.
+
+### Alt bileşenler
+
+- Sayfanın içe aktardığı her yerel bileşen taranır. Sayfada **bir kez** kullanılan alt bileşenin
+  elemanlarına id doğrudan yazılır; orta bölüm bileşenin adıdır.
+- **Birden çok kez** kullanılan ya da listede dönen bileşenin içine sabit id yazma. Id kullanım
+  yerinden prop olarak gelir ve bileşen onu DOM'a aktarır.
+- Kütüphane bileşenlerinde (tasarım sistemi) id kullanım yerindeki etikete yazılır. Kendi shadow
+  root'u olanlarda id dış etikette kalır; iki kat içteki elemana ChromeDriver tıklayamaz.
+
+### Kütüphane bileşenleri
+
+- Kütüphane bileşeni kullanan bir sayfa için Page Object yazmadan önce `heal_components` aracını çağır
+  (terminalde `node tools/rapor.mjs --bilesenler`). Her bileşenin DOM'da neye dönüştüğünü gösterir.
+- Id bir sarmalayıcıda duruyorsa yazma ve seçme eylemini iç elemana yap:
+  `byTestId("...").$("input").setValue(...)`. Bu, `$()` yasağının tek istisnasıdır.
+- Id DOM'a ulaşmıyorsa testi başka bir locator ile geçirmeye çalışma. Bileşenin prop'u aktarması
+  gerekir; kullanıcıya söyle ve `heal_note` ile kaydet.
 
 ## Kod düzeni
 

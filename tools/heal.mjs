@@ -46,8 +46,12 @@ const KINDS = {
   button: ['button', 'btn', 'submit'],
   select: ['select', 'dropdown', 'combo'],
   checkbox: ['checkbox', 'switch', 'toggle'],
-  link: ['a', 'link']
+  link: ['a', 'link'],
+  radio: ['radio']
 };
+for (const [kind, word] of Object.entries(settings.testIdTypes)) {
+  if (KINDS[kind] && !KINDS[kind].includes(word)) KINDS[kind].push(word);
+}
 
 // Failures that are not a missing locator. First match wins.
 const FAILURE_KINDS = [
@@ -208,6 +212,8 @@ journal({
   llmUseful,
   llm: llmNotes.slice(0, 4),
   missing: lastFailure?.testId,
+  // For failures other than a missing locator: the test id named in the error, if any.
+  failedId: status !== 'passed' && !lastFailure ? new RegExp(`${ATTR}=['"]([^'"\\]]+)['"]`).exec(lastOutput)?.[1] : undefined,
   where: lastFailure?.file ? `${path.basename(lastFailure.file)}:${lastFailure.line}` : undefined
 });
 process.exitCode = status === 'passed' ? 0 : 1;
@@ -250,7 +256,7 @@ function failureExcerpt(output) {
 
 function rank(brokenId, candidates, source) {
   const brokenTokens = tokens(brokenId);
-  const brokenKind = kindOf(brokenTokens.at(-1));
+  const brokenKind = kindOfTokens(brokenTokens);
   return candidates
     .filter(c => c.visible && c.testId !== brokenId)
     // An id the Page Object already uses belongs to another element, so it cannot be the missing one.
@@ -259,7 +265,7 @@ function rank(brokenId, candidates, source) {
       const candidateTokens = tokens(c.testId);
       const shared = brokenTokens.filter(token => candidateTokens.includes(token)).length;
       const union = new Set([...brokenTokens, ...candidateTokens]).size;
-      const candidateKind = kindOf(c.type) ?? kindOf(c.tag) ?? kindOf(candidateTokens.at(-1));
+      const candidateKind = kindOf(c.type) ?? kindOf(c.tag) ?? kindOfTokens(candidateTokens);
       const kindScore = !brokenKind || !candidateKind ? 0.5 : brokenKind === candidateKind ? 1 : 0;
       return { ...c, score: 0.6 * (shared / union) + 0.4 * kindScore };
     })
@@ -412,6 +418,11 @@ function plannedItem(testId) {
 
 function tokens(value) {
   return value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/** The kind named by any part of an id: the type may stand in the middle (page-btn-save) or at the end (page-save-button). */
+function kindOfTokens(list) {
+  return list.map(kindOf).find(Boolean);
 }
 
 function kindOf(word) {

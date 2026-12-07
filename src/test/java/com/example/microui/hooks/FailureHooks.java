@@ -44,6 +44,32 @@ public class FailureHooks {
           return element.getAttribute('aria-label') || undefined;
         }
 
+        // What a component became in the DOM: the interactive elements under the element that carries
+        // the test id, also inside its shadow root. Tells a test whether it can act on the element
+        // itself or has to reach an inner input.
+        const INTERACTIVE = ['input', 'select', 'textarea', 'button', 'a'];
+        function innerOf(node) {
+          const found = [];
+          const visit = (parent, viaShadow) => {
+            for (const child of parent.children) {
+              if (found.length >= 6) return;
+              const name = child.tagName.toLowerCase();
+              const role = child.getAttribute('role');
+              if (INTERACTIVE.includes(name) || role) {
+                found.push(name
+                  + (child.getAttribute('type') ? '[' + child.getAttribute('type') + ']' : '')
+                  + (role ? '{' + role + '}' : '')
+                  + (viaShadow ? '@shadow' : ''));
+              }
+              if (child.shadowRoot) visit(child.shadowRoot, true);
+              visit(child, viaShadow);
+            }
+          };
+          if (node.shadowRoot) visit(node.shadowRoot, true);
+          visit(node, false);
+          return found;
+        }
+
         function serialize(node, shadowPath) {
           if (node.nodeType === Node.TEXT_NODE) {
             return node.textContent.replace(/\\s+/g, ' ').trim();
@@ -66,7 +92,10 @@ public class FailureHooks {
               placeholder: node.getAttribute('placeholder') || undefined,
               text: ['input', 'select', 'textarea'].includes(tag) ? undefined : shortText(node) || undefined,
               visible: rect.width > 0 && rect.height > 0,
-              shadowPath
+              shadowPath,
+              role: node.getAttribute('role') || undefined,
+              shadow: Boolean(node.shadowRoot),
+              inner: INTERACTIVE.includes(tag) ? undefined : innerOf(node)
             });
           }
 

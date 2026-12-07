@@ -1,0 +1,9 @@
+{
+  "name": "acme-ui",
+  "version": "0.0.1",
+  "description": "Stand-in for a company's own React component library. Only for trying the flow on this testbed.",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "peerDependencies": { "react": ">=18" }
+}

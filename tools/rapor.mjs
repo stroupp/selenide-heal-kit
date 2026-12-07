@@ -3,6 +3,8 @@
 //
 //   node tools/rapor.mjs                 one-screen summary: environment, what works, what is stuck
 //   node tools/rapor.mjs --engel E07     one obstacle in full
+//   node tools/rapor.mjs --bilesenler    every UI component the flow met: usage, DOM shape, actions
+//   node tools/rapor.mjs --bilesen Ad    one component in full: declared props, props passed, DOM, advice
 //   node tools/rapor.mjs --loglar        list of the detailed run logs (R0001, R0002...)
 //   node tools/rapor.mjs --log R0012     one run log, paged; "son" means the newest
 //        [--sayfa 3]                     print only that page (default: the last one)
@@ -18,6 +20,7 @@
 
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { loadCatalog, summarize } from './catalog.mjs';
 import { compareWithManifest, configOverrides, configProblem, ensureDir, journal, journalFile, KIT_VERSION, logDir, obstacleFile, parseArgs, stamp, testsRoot } from './lib.mjs';
 
 const WIDTH = 96;
@@ -44,6 +47,12 @@ let onlyPage;
 let lines;
 if (options.loglar) {
   lines = logList();
+} else if (options.bilesenler) {
+  title = 'BILESENLER';
+  lines = componentList();
+} else if (typeof options.bilesen === 'string') {
+  title = 'BILESEN';
+  lines = componentDetail(options.bilesen);
 } else if (options.log) {
   const found = findLog(options.log === true ? 'son' : String(options.log));
   if (!found) {
@@ -115,6 +124,16 @@ function summary() {
   if (!profile) out.push('cikarilmamis: node tools/profil.mjs');
   else out.push(...wrapCells(Object.entries(profile.facts).map(([name, value]) => name + '=' + value)));
 
+  const components = summarize();
+  if (components.length > 0) {
+    const notReached = components.filter(item => item.verified && item.reached < item.withId);
+    const wrapped = components.filter(item => [...item.advice.keys()].some(text => /ic elemana|iç elemana/.test(text)));
+    out.push('== BILESENLER == ' + components.length + ' tur   (ayrinti: node tools/rapor.mjs --bilesenler)');
+    out.push(...wrapCells([...new Set(components.map(item => item.source))].map(source => source + ': ' + components.filter(item => item.source === source).length)));
+    if (notReached.length) out.push(...wrap('  id DOM\'a ulasmayan: ' + notReached.map(item => item.name).join(', '), WIDTH).slice(0, 2));
+    if (wrapped.length) out.push(...wrap('  ic elemana inmek gereken: ' + wrapped.map(item => item.name).join(', '), WIDTH).slice(0, 2));
+  }
+
   const llmTest = of('llm-test').at(-1);
   if (llmTest) {
     out.push('== LLM TESTI == (' + short(llmTest.t) + ')');
@@ -128,10 +147,10 @@ function summary() {
     if (list.length === 0) return `${label.padEnd(20)} hic calismadi`;
     return `${label.padEnd(20)} ${String(list.length).padStart(4)} / ${String(list.filter(good).length).padEnd(4)}  ${short(list.at(-1).t)}  ${last(list.at(-1))}`;
   };
-  out.push(row('1 DENETIM (audit)', of('audit'), () => true, e => `${e.page}: eleman=${e.total} eksik=${e.missing} adsiz=${e.unnamed} mod=${e.mode}`));
+  out.push(row('1 DENETIM (audit)', of('audit'), () => true, e => `${e.page}: eleman=${e.total} eksik=${e.missing} adsiz=${e.unnamed} altdosya=${e.subFiles ?? '-'} bilesen=${e.components ?? '-'}`));
   out.push(row('3 ID UYGULA (apply)', of('apply'), e => e.inserted > 0, e => `${e.page}: +${e.inserted} id, atlanan=${e.skipped}`));
   out.push(row('6 KOS-ONAR (heal)', of('heal'), e => e.status === 'passed', e => `${e.tags}: ${e.status} (${e.runs} kosu)${e.missing ? ` id=${e.missing}` : ''}${e.where ? ` ${e.where}` : ''}`));
-  out.push(row('7 DOGRULA (verify)', of('verify'), e => e.found === e.expected, e => `${e.page}: ${e.found}/${e.expected} id DOM'da${e.missing?.length ? ` eksik: ${e.missing.slice(0, 2).join(',')}` : ''}`));
+  out.push(row('7 DOGRULA (verify)', of('verify'), e => e.found === e.expected, e => `${e.page}: ${e.found}/${e.expected} id DOM'da${e.missing?.length ? ` eksik: ${e.missing.slice(0, 2).join(',')}` : ''}${e.wrapped?.length ? ` sarmali: ${e.wrapped.length}` : ''}`));
 
   const heals = of('heal');
   if (heals.length > 0) {
@@ -202,6 +221,72 @@ function obstacleDetail(id) {
     .filter(line => !/^\s*at \?\./.test(line) && !/^Capabilities \{|^Session ID:|^Command: \[/.test(line))
     .flatMap(line => wrap(ascii(line.replace(/^## /, '')), WIDTH))
     .slice(0, 110);
+}
+
+// ---------- component catalog ----------
+
+function componentList() {
+  const components = summarize();
+  if (components.length === 0) return ['katalog bos: once bir sayfa denetimi calistirin (node tools/audit-testids.mjs ...)'];
+  const out = [];
+  let source;
+  for (const item of components) {
+    if (item.source !== source) {
+      source = item.source;
+      out.push('== ' + source + ' ==');
+    }
+    out.push((item.name + ' [' + ([...item.kinds].join('/') || '-') + '] kullanim=' + item.usages + ' sayfa=' + item.pages.size
+      + ' | id=' + item.withId + (item.verified ? ' DOM\'da=' + item.reached : ' (dogrulanmadi)')).slice(0, WIDTH));
+    const props = [...item.props.entries()].sort((a, b) => b[1].count - a[1].count).map(([name, info]) => name + ':' + [...info.kinds].join('/'));
+    if (props.length || item.spread) out.push(...wrap('    prop: ' + (props.join(', ') || '-') + (item.spread ? ' (+yayma)' : ''), WIDTH).slice(0, 3));
+    for (const shape of item.shapes.keys()) out.push(('    DOM: ' + shape).slice(0, WIDTH));
+    if (item.actions.size) out.push(('    eylem: ' + [...item.actions.entries()].map(([name, count]) => name + ' x' + count).join(', ')).slice(0, WIDTH));
+    for (const advice of item.advice.keys()) out.push(...wrap('    -> ' + advice, WIDTH).slice(0, 2));
+  }
+  return out.map(ascii);
+}
+
+function componentDetail(wanted) {
+  const catalog = loadCatalog();
+  const item = summarize(catalog).find(entry => entry.name.toLowerCase() === wanted.toLowerCase() || entry.key.toLowerCase() === wanted.toLowerCase());
+  if (!item) return [wanted + ' katalogda yok. Liste: node tools/rapor.mjs --bilesenler'];
+  const out = ['== ' + item.name + ' (' + item.source + ') =='];
+  out.push('tur: ' + ([...item.kinds].join(', ') || '-') + ' | kullanim: ' + item.usages + ' | sayfalar: ' + [...item.pages].join(', '));
+  out.push('id verilen: ' + item.withId + (item.verified ? ' | DOM\'a ulasan: ' + item.reached : ' | henuz dogrulanmadi (testi kosup verify calistirin)'));
+  out.push('icerik (children) ile kullanim: ' + item.children + ' | prop yayma ({...x}): ' + item.spread);
+
+  const declared = catalog.declared[item.key];
+  out.push('== KUTUPHANENIN TANIMLADIGI PROPLAR ==');
+  if (!declared) out.push('aranmadi (yerel bilesen ya da custom element)');
+  else if (!declared.found) out.push('bulunamadi: ' + declared.why);
+  else {
+    out.push('kaynak: ' + declared.from + (declared.extends ? ' | genisletir: ' + declared.extends : ''));
+    for (const prop of declared.props) out.push(('  ' + prop).slice(0, WIDTH));
+    if (declared.props.length === 0) out.push('  (govde bos; proplar genisletilen tipten geliyor)');
+  }
+
+  out.push('== SAYFALARDA VERILEN PROPLAR ==  (ad: deger turu x kac kez; degerler tutulmaz)');
+  for (const [name, info] of [...item.props.entries()].sort((a, b) => b[1].count - a[1].count)) {
+    out.push('  ' + name + ': ' + [...info.kinds].join('/') + ' x' + info.count);
+  }
+  if (item.props.size === 0) out.push('  (prop verilmemis)');
+
+  out.push('== DOM\'DA NEYE DONUSUYOR ==');
+  for (const [shape, count] of item.shapes) out.push(('  ' + shape + '  x' + count).slice(0, WIDTH));
+  if (item.shapes.size === 0) out.push('  bilinmiyor: testi kosup verify calistirin');
+  out.push('== TESTTE KULLANILAN EYLEMLER ==');
+  out.push('  ' + ([...item.actions.entries()].map(([name, count]) => name + ' x' + count).join(', ') || 'yok'));
+  out.push('== SONUC ==');
+  for (const advice of item.advice.keys()) out.push(...wrap('  ' + advice, WIDTH));
+  if (item.advice.size === 0) out.push('  henuz yok');
+
+  const failures = events.filter(event => event.tool === 'heal' && event.failedId)
+    .filter(event => Object.values(catalog.pages).some(page => (page.usages ?? []).some(usage => usage.id === event.failedId && usage.name === item.name)));
+  if (failures.length) {
+    out.push('== BU BILESENDE DUSEN KOSULAR ==');
+    for (const event of failures.slice(-5)) out.push(('  ' + (event.t ?? '').slice(5) + ' ' + (event.run ?? '') + ' ' + event.status + ' id=' + event.failedId).slice(0, WIDTH));
+  }
+  return out.map(ascii);
 }
 
 // ---------- detailed run logs ----------

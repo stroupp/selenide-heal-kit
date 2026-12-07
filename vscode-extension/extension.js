@@ -30,6 +30,8 @@ const ENV_FIELDS = [
 
 const CONFIG_FIELDS = [
   { key: 'testIdAttribute', label: 'Test-id niteliği', hint: 'data-test-id, data-testid ...', type: 'text' },
+  { key: 'testIdPrefix', label: 'Test-id proje öneki', hint: 'Örnek: workflow. Boşsa önek yok', type: 'text' },
+  { key: 'testIdFormat', label: 'Test-id biçimi', hint: 'Varsayılan {prefix}-{page}-{type}-{name}', type: 'text' },
   { key: 'testCommand', label: 'Test komutu', hint: 'Varsayılan .\\run-tests.cmd', type: 'text' },
   { key: 'tagArgument', label: 'Etiket argümanı', hint: 'Varsayılan -Dcucumber.filter.tags=', type: 'text' },
   { key: 'javaTestRoot', label: 'Java test klasörü', hint: 'Varsayılan src/test/java', type: 'text' },
@@ -45,6 +47,7 @@ const ACTIONS = {
   profile: { label: 'Proje profili', script: 'profil.mjs', args: [] },
   run: { label: 'Testleri koş (onarmadan)', script: 'heal.mjs', args: [] },
   report: { label: 'Durum raporu', script: 'rapor.mjs', args: [] },
+  components: { label: 'Bileşenler', script: 'rapor.mjs', args: ['--bilesenler'] },
   logs: { label: 'Kayıt listesi', script: 'rapor.mjs', args: ['--loglar'] },
   lastLog: { label: 'Son kayıt', script: 'rapor.mjs', args: ['--log', 'son'] }
 };

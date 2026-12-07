@@ -22,7 +22,7 @@ const TOOLS = [
   },
   {
     name: 'heal_audit_testids',
-    description: 'Scan one React page file and the local components it imports. Lists the elements a test would touch, which already have a test id, which are missing, proposes ids as <page>-<what>-<kind>, recommends a flow mode, and writes target/flow/testid-plan.json. Changes nothing.',
+    description: 'Scan one React page file and every local component it imports (sub components included). Lists the elements a test would touch, which already have a test id, which are missing, proposes ids by the naming standard in heal.config.json, records every component it meets in the component catalog, recommends a flow mode, and writes target/flow/testid-plan.json. Changes nothing.',
     properties: {
       entry: text('Page file, absolute or relative to the UI project root.'),
       page: text('Page name used as the test id prefix, for example "cards".'),
@@ -87,6 +87,12 @@ const TOOLS = [
     command: input => (input.run
       ? ['rapor.mjs', '--log', input.run, ...(input.page ? ['--sayfa', String(input.page)] : []), ...(input.search ? ['--ara', input.search] : [])]
       : ['rapor.mjs', '--loglar'])
+  },
+  {
+    name: 'heal_components',
+    description: 'Show what the flow learned about the UI components it met (design system components, local components, custom elements): props passed, props the library declares, what the component becomes in the DOM, whether the test id reaches it, which actions tests call on it and what that means for the test. Call it before writing a Page Object for a page that uses library components, and pass a component name for full detail.',
+    properties: { name: text('Component name such as "AcmeInput" for full detail. Omit for the list.') },
+    command: input => ['rapor.mjs', ...(input.name ? ['--bilesen', input.name] : ['--bilesenler'])]
   },
   {
     name: 'heal_llm_test',
@@ -164,7 +170,7 @@ async function handle(message) {
     }
     const started = Date.now();
     const { code, output } = await runScript(tool.command(input).map(String));
-    if (!['heal_report', 'heal_log', 'heal_note'].includes(tool.name)) {
+    if (!['heal_report', 'heal_log', 'heal_note', 'heal_components'].includes(tool.name)) {
       journal({ tool: 'mcp', call: tool.name.replace(/^heal_/, ''), code, ms: Date.now() - started });
     }
     send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: output || '(no output)' }], isError: code !== 0 } });

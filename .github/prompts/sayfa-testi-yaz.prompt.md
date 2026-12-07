@@ -125,3 +125,12 @@ not düş: `node tools/rapor.mjs --not "..."` (MCP aracı: `heal_note`). Son ola
 Bir adım beklenmedik biçimde bittiyse o çalışmanın kaydına bak: `heal_log` aracı, `run: "son"`
 (terminalde `node tools/rapor.mjs --log son`). Kayıtta testin tam çıktısı, aday sıralaması ve LLM
 cevabı vardır.
+
+## Alt bileşenler ve kütüphane bileşenleri
+
+- Denetim (adım 1) sayfanın içe aktardığı bütün yerel bileşenleri de tarar; tablodaki her dosyanın
+  önerilerini gözden geçir. `inside-component` satırları için id'yi kullanım yerinden prop olarak
+  ver ve bileşenin onu aktardığından emin ol.
+- Adım 5'ten önce `heal_components` aracını çağır. Adım 7'den sonra tekrar çağır: doğrulama, her
+  bileşenin DOM'daki halini kataloğa yazar. "Id sarmalayıcıda" denen bileşenlerde Page Object'i
+  `byTestId("...").$("input")` biçiminde düzelt; "DOM'a ulaşmadı" denenleri özet raporunda belirt.

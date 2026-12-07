@@ -205,6 +205,10 @@ kurulumun nasıl uyarlandığını anlar.
 | Anahtar | Varsayılan | Ne zaman değişir |
 |---|---|---|
 | `testIdAttribute` | `data-test-id` | Ekranlar `data-testid`, `data-qa` gibi başka bir nitelik kullanıyorsa. Betikler, `Shell.java` ve `FailureHooks.java` aynı değeri buradan okur. |
+| `testIdFormat` | `{prefix}-{page}-{type}-{name}` | Id'nin kuruluş sırası. Kurum standardı başka sıradaysa (`{page}-{name}-{type}`). |
+| `testIdPrefix` | boş | Proje öneki (`workflow`). Her önerilen id bununla başlar; mevcut id'lerde yoksa "kurala uymayan" sayılır. |
+| `testIdTypes` | `btn`, `input`, `alert`... | Tür sözcükleri. Yalnızca değiştirmek istediklerinizi yazın: `{"select": "combobox"}`. |
+| `subComponentSegment` | `component` | Alt bileşenin içindeki id'lerde orta bölüm: bileşenin adı (`component`) ya da sayfanın adı (`page`). |
 | `javaTestRoot` | `src/test/java` | Test kaynakları başka klasördeyse (çok modüllü proje: `ui-tests/src/test/java`). |
 | `featureRoot` | `src/test/resources` | Feature dosyaları başka klasördeyse. |
 | `testCommand` | `.\\run-tests.cmd` | Testler başka komutla koşuyorsa (`mvn -q -B verify -Pui`, `gradlew test`). `HEAL_TEST_CMD` bunu makine bazında ezer. |
@@ -265,3 +269,30 @@ Bağlantıyı, model listesini ve uydurma bir sayfa üzerinde üç onarma vakas�
 hiç yok, doğru cevap yok). Modelin cevabı nasıl sardığını (düşünme bloğu, kod çiti, ek metin) ve
 süreleri raporlar. Projeden hiçbir şey gönderilmez. Tam istek ve cevaplar o çalışmanın kaydındadır:
 `node tools/rapor.mjs --log son`.
+
+## 11. Bileşen kataloğu
+
+Akış, karşılaştığı her UI bileşenini (tasarım sistemi kütüphanesi, yerel bileşen, custom element)
+`heal-bilesenler.json` dosyasına işler (git'e girmez). Kaynakları:
+
+| Ne zaman | Ne kaydedilir |
+|---|---|
+| Denetim (adım 1) | Bileşenin adı, geldiği paket, sayfada verilen prop'ların **adları ve değer türleri** (metin, ifade, fonksiyon, bayrak...), içerikle mi kullanıldığı. Paketin `.d.ts` ya da `propTypes` tanımı bulunursa bileşenin tanımladığı prop'lar ve tipleri. |
+| Doğrulama (adım 7) | Test-id'nin DOM'a ulaşıp ulaşmadığı; ulaştıysa hangi etikete (`<button>`, `<div>`...), shadow root olup olmadığı, içindeki etkileşimli elemanlar; Page Object'lerin o eleman üzerinde çağırdığı Selenide eylemleri. |
+| Koş ve onar (adım 6) | Locator dışı bir hata bir test-id'yi adıyla anıyorsa o bileşenin altına düşen koşu olarak yazılır. |
+
+```
+node tools/rapor.mjs --bilesenler          bütün bileşenler, pakete göre
+node tools/rapor.mjs --bilesen AcmeInput   tek bileşen: tanımlı prop'lar, verilen prop'lar, DOM, eylemler, sonuç
+```
+
+Her bileşen için bir sonuç satırı çıkar:
+
+- `id doğrudan <button> üzerinde`: eylemler doğrudan çalışır.
+- `id <div> sarmalayıcısında; iç eleman: input`: yazma ve seçme iç elemana yapılır
+  (`byTestId("...").$("input")`).
+- `id DOM'a ulaşmadı`: bileşen prop'u aktarmıyor; kütüphanede ya da bileşende değişiklik gerekir.
+
+Katalogda prop **değerleri**, dosya yolları ve kod yoktur; bileşen ve prop adları vardır. Özet raporun
+`BILESENLER` bölümü sorunlu bileşenleri adıyla listeler; ayrıntı sayfaları da `target/rapor.html`
+üzerinden fotoğraflanabilir.

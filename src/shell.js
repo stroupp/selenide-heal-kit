@@ -3,7 +3,8 @@
 const routes = {
   '/transfer': () => import('./mfe/transfer/index.jsx'),
   '/accounts': () => import('./mfe/accounts/index.jsx'),
-  '/cards': () => import('./mfe/cards/index.jsx')
+  '/cards': () => import('./mfe/cards/index.jsx'),
+  '/profile': () => import('./mfe/profile/index.jsx')
 };
 
 const outlet = document.getElementById('outlet');

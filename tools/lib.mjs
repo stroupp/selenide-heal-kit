@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.3.0';
+export const KIT_VERSION = '0.4.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,6 +17,7 @@ export const envFile = path.join(testsRoot, 'heal.env');
 export const configFile = path.join(testsRoot, 'heal.config.json');
 export const journalFile = path.join(testsRoot, 'heal-gunluk.jsonl');
 export const logDir = path.join(testsRoot, 'heal-logs');
+export const catalogFile = path.join(testsRoot, 'heal-bilesenler.json');
 
 // ---------- project configuration ----------
 
@@ -28,6 +29,18 @@ export const logDir = path.join(testsRoot, 'heal-logs');
 export const DEFAULT_CONFIG = {
   // Attribute that carries the test id in the UI code and in the DOM.
   testIdAttribute: 'data-test-id',
+  // How a test id is built. Placeholders: {prefix} {page} {type} {name}. Empty parts are dropped.
+  testIdFormat: '{prefix}-{page}-{type}-{name}',
+  // Project prefix, for example "workflow". Empty: no prefix.
+  testIdPrefix: '',
+  // The word used in the id for each kind of element.
+  testIdTypes: {
+    button: 'btn', input: 'input', select: 'select', checkbox: 'checkbox', radio: 'radio', link: 'link',
+    modal: 'modal', dialog: 'dialog', table: 'table', row: 'row', cell: 'cell', nav: 'nav', menu: 'menu',
+    form: 'form', fieldset: 'fieldset', message: 'alert', panel: 'alert', error: 'error', item: 'item', page: 'page'
+  },
+  // Ids inside a sub component of the page use the component's name as {page} ("component") or the page's ("page").
+  subComponentSegment: 'component',
   // Folders, relative to the test project root.
   javaTestRoot: 'src/test/java',
   featureRoot: 'src/test/resources',
@@ -67,7 +80,7 @@ export function config() {
       return cachedConfig;
     }
   }
-  cachedConfig = { ...DEFAULT_CONFIG, ...own };
+  cachedConfig = { ...DEFAULT_CONFIG, ...own, testIdTypes: { ...DEFAULT_CONFIG.testIdTypes, ...(own.testIdTypes ?? {}) } };
   return cachedConfig;
 }
 

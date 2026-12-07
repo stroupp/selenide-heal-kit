@@ -2,6 +2,10 @@
   "_aciklama": "Projeye ozel ayarlar. Kiti uyarlamak icin betikleri degil bu dosyayi degistirin; rapor varsayilandan farkli degerleri gosterir. Sifre ve makineye ozel yollar buraya degil heal.env dosyasina yazilir. Anahtarlarin anlami: KURULUM.md, bolum 7.",
 
   "testIdAttribute": "data-test-id",
+  "testIdFormat": "{prefix}-{page}-{type}-{name}",
+  "testIdPrefix": "",
+  "testIdTypes": {},
+  "subComponentSegment": "component",
 
   "javaTestRoot": "src/test/java",
   "featureRoot": "src/test/resources",
