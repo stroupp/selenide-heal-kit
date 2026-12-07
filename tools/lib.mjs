@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.6.3';
+export const KIT_VERSION = '0.6.4';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -369,7 +369,7 @@ export function kitFiles() {
       else if (filter(entry)) out.push(path.relative(testsRoot, entry).replaceAll('\\', '/'));
     }
   };
-  walk(path.join(testsRoot, 'tools'), file => /\.(mjs|ps1)$/.test(file) && !file.endsWith('manifest.json'));
+  walk(path.join(testsRoot, 'tools'), file => /\.(mjs|ps1|java)$/.test(file) &&!file.endsWith('manifest.json'));
   walk(path.join(testsRoot, '.github'), file => file.endsWith('.md'));
   for (const name of ['run-tests.cmd', 'ayarla.cmd']) {
     if (existsSync(path.join(testsRoot, name))) out.push(name);

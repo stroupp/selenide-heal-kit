@@ -14,14 +14,23 @@ tek satır yaz: `Adım N/9 tamam: <ne yapıldı>`. Bir adım kullanıcıdan bilg
 
 ## Değişmez kurallar
 
-- Veritabanına **yalnızca `TestData` sınıfı üzerinden** eriş: `TestData.find`, `TestData.findOne`,
-  `TestData.insert`. Projenin SQL yardımcısını step ya da Page Object içinden doğrudan çağırma.
+- **Sen veritabanını yalnızca kit araçlarıyla ve yalnızca yapısıyla görürsün** (`heal_db_check`,
+  `heal_db_schema`). Bu araçlar salt okunur bağlantı kullanır ve SQL kabul etmez.
+- **Test kodu** veritabanına projenin yöntemiyle ulaşır. Test projesinde `TestData.java` varsa onu
+  kullan (`TestData.find`, `findOne`, `insert`). Yoksa **projenin mevcut SQL yardımcısını, mevcut
+  testlerdeki kullanımıyla** çağır: önce test kaynaklarında bir kullanımını bul (veritabanı adı, şema,
+  sorgu parametreleri; cevabın nasıl okunduğu) ve aynı kalıbı izle. Yardımcıyı değiştirme, test
+  projesine kit dosyası kopyalama.
+- Yardımcının beklediği veritabanı ve şema adları, kaynak tanımındaki adlardan farklı olabilir
+  (yardımcı kendi takma adlarını kullanabilir). Mevcut testlerde aynı şema için ne yazıldıysa onu kullan;
+  örnek yoksa kullanıcıya sor.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale ya da kayıtlara sorgu sonucu dökme;
   terminalden SQL çalıştırma. Tabloyu tanımak için yalnızca yapısı okunur (`heal_db_schema`).
 - Veritabanı ve şema adını **tahmin etme**. Kullanıcının panelde tanımladığı kaynak adlarını kullan
   (`heal_db_sources`). Kullanıcı kaynak söylemediyse ve birden çok kaynak varsa sor.
-- Her `insert`, kendi `DELETE ... WHERE ...` komutuyla birlikte verilir; silme yalnızca o senaryonun
-  eklediği satırı hedefler (birincil anahtarla). Temizliği kit'in `@After` hook'u yapar.
+- Her ekleme, kendi `DELETE ... WHERE ...` komutuyla birlikte yazılır; silme yalnızca o senaryonun
+  eklediği satırı hedefler (birincil anahtarla). `TestData` varsa temizliği kit'in hook'u yapar; yoksa
+  silmeyi senaryonun etiketine bağlı bir `@After` hook'una yaz ki senaryo düşse de çalışsın.
 - Mevcut bir kaydı `UPDATE` ya da `DELETE` ile değiştirme. Senaryonun değiştireceği kaydı senaryo eklesin.
 - Test verisi uydurma olmalı: gerçek müşteri adı, kimlik, hesap ya da kart numarası kullanma. Eklenen
   satırlar ayırt edilebilir olsun (ad alanında `HEAL TEST`, anahtarlar projenin test aralığında).
@@ -93,6 +102,9 @@ Onaylanan kuralların "Gereken veri" kolonundaki tablolar için `heal_db_schema`
 metot varsa onu kullan. Yoksa `support/DataRecipes.java` (yoksa oluştur) içine adlandırılmış metot yaz.
 Sorguları step'lere gömme. Kaynak adını kullan, veritabanı ve şema adını koda yazma:
 
+`TestData` yoksa aynı metotlar projenin yardımcısını çağırır; kalıp mevcut testlerden alınır. `TestData`
+varsa:
+
 ```java
 public static Map<String, String> customerWithActiveFund() {
     return TestData.findOne("aktif fonu olan musteri", "musteri", "SELECT ... FETCH FIRST 1 ROWS ONLY");
@@ -126,7 +138,9 @@ Sonra `heal_run_and_heal` (etiket: sayfanın etiketi). Sonucu sınıfına göre 
 
 ### 9. Temizlik ve özet
 
-`heal_db_leftovers` aracını çağır. Kayıt kaldıysa sayısını kullanıcıya söyle ve onayıyla temizle.
+`TestData` kullanıldıysa `heal_db_leftovers` aracını çağır; kayıt kaldıysa sayısını kullanıcıya söyle ve
+onayıyla temizle. Kullanılmadıysa her eklemenin silme komutunun hook'ta olduğunu tek tek kontrol et ve
+kullanıcıya eklenen tabloları say.
 
 Özet tablosu yaz: kural no, senaryo adı, sonuç (geçti / düştü: sınıf / karar bekliyor), kullanılan
 kaynak. Ardından test edilmeyen kuralları ve nedenini (kullanıcı istemedi, veri yok, katman

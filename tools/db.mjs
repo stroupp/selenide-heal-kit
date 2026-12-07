@@ -19,7 +19,9 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
 
 loadEnv();
@@ -29,6 +31,9 @@ const { options } = parseArgs();
 const cacheFile = path.join(testsRoot, 'heal-db-yapi.json');
 const ledgerFile = path.join(testsRoot, 'heal-db-defter.jsonl');
 const NAME = /^[A-Za-z0-9_$#]+$/;
+// Direct mode: no project gateway is named and a tnsnames.ora (or a JDBC address) is given. The kit
+// then reads structure and checks connections with its own read-only probe, outside the test project.
+const directMode = !settings.db.gatewayClass && Boolean(process.env.HEAL_TNS_FILE || process.env.HEAL_DB_JDBC_URL);
 
 if (options.baglanti) connections();
 else if (options.durum) status();
@@ -42,6 +47,36 @@ function runScenario(tag, properties) {
   const result = spawnSync(command, { cwd: testsRoot, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
   runLog(`komut: ${command}\ncikis kodu: ${result.status}\n${output}`, `kit senaryosu ${tag}`);
+  return { ok: result.status === 0, output };
+}
+
+/** The JDBC driver jar for the probe: the one named in heal.env, otherwise the newest in the local Maven repository. */
+function driverJar() {
+  const named = process.env.HEAL_DB_DRIVER_JAR;
+  if (named) return existsSync(named) ? named : undefined;
+  const h2 = settings.db.dialect === 'h2';
+  const root = path.join(os.homedir(), '.m2', 'repository', 'com', h2 ? 'h2database' : 'oracle');
+  const pattern = h2 ? /^h2-.*\.jar$/ : /^ojdbc\d*[\w.-]*\.jar$/;
+  return walkAll(root).filter(file => pattern.test(path.basename(file)) && !/sources|javadoc/.test(file)).sort().pop();
+}
+
+/** Runs the kit's read-only probe (tools/db/HealDbProbe.java) with the JDK; nothing touches the test project. */
+function runProbe(args) {
+  const jar = driverJar();
+  if (!jar) {
+    return { ok: false, output: 'HEAL-DB hata: db-hatasi: JDBC sürücüsü (.jar) bulunamadı. Panelde "JDBC sürücüsü (.jar)" alanına ojdbc dosyasının tam yolunu yazın' };
+  }
+  const java = process.env.HEAL_JAVA_HOME ? path.join(process.env.HEAL_JAVA_HOME, 'bin', 'java') : 'java';
+  const probe = path.join(path.dirname(fileURLToPath(import.meta.url)), 'db', 'HealDbProbe.java');
+  const result = spawnSync(java, ['-cp', jar, probe, ...args], {
+    cwd: testsRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 120000,
+    env: { ...process.env, HEAL_DB_ALLOWED: (settings.db.allowedDatabases ?? []).join(','), HEAL_DB_DIALECT: settings.db.dialect ?? 'oracle' }
+  });
+  if (result.error) {
+    return { ok: false, output: 'HEAL-DB hata: db-hatasi: java çalıştırılamadı (Java 11 ya da üstü gerekir; panelde "Java 17 klasörü")' };
+  }
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+  runLog(`sonda: ${args[0]}\ncikis kodu: ${result.status}\n${output.replace(/HEAL-DB yapi .*/, 'HEAL-DB yapi (cikti kisaltildi)')}`, `veritabani sondasi ${args[0]}`);
   return { ok: result.status === 0, output };
 }
 
@@ -69,14 +104,23 @@ function structure() {
       console.error('Kullanım: node tools/db.mjs --yapi --db <veritabanı> --sema <şema> --tablo T1,T2 (adlar yalnızca harf, rakam, _)');
       process.exit(2);
     }
-    const run = runScenario('@heal-db-schema', [`-Dheal.db.database=${database}`, `-Dheal.db.schema=${schema}`, `-Dheal.db.tables=${tables.join(',')}`]);
-    const outFile = path.join(testsRoot, 'target', 'flow', 'db-schema.json');
-    if (!run.ok || !existsSync(outFile)) {
-      console.error(`Tablo yapısı okunamadı: ${failureOf(run.output)}`);
-      journal({ tool: 'db', action: 'yapi', status: 'failed', tables: tables.length });
+    let fresh;
+    if (directMode) {
+      // Read by the kit's own probe; the test project is not involved.
+      const run = runProbe(['schema', database, schema, tables.join(',')]);
+      const found = /HEAL-DB yapi (\{.*\})/.exec(run.output);
+      if (found) fresh = JSON.parse(found[1]);
+      else console.error(`Tablo yapısı okunamadı: ${failureOf(run.output)}`);
+    } else {
+      const run = runScenario('@heal-db-schema', [`-Dheal.db.database=${database}`, `-Dheal.db.schema=${schema}`, `-Dheal.db.tables=${tables.join(',')}`]);
+      const outFile = path.join(testsRoot, 'target', 'flow', 'db-schema.json');
+      if (run.ok && existsSync(outFile)) fresh = JSON.parse(readFileSync(outFile, 'utf8'));
+      else console.error(`Tablo yapısı okunamadı: ${failureOf(run.output)}`);
+    }
+    if (!fresh) {
+      journal({ tool: 'db', action: 'yapi', status: 'failed', tables: tables.length, direct: directMode });
       process.exit(1);
     }
-    const fresh = JSON.parse(readFileSync(outFile, 'utf8'));
     for (const [table, info] of Object.entries(fresh.tables)) {
       cache[`${database}.${schema}.${table}`.toUpperCase()] = info;
     }
@@ -125,8 +169,9 @@ function connections() {
     console.error('Kaynak adları ve veritabanı/şema adları yalnızca harf, rakam, _ içermeli.');
     process.exit(2);
   }
-  console.log(`VERİTABANI BAĞLANTISI (${wanted.length} kaynak; projenin test komutu ve gateway sınıfı üzerinden, tabloya dokunmadan)`);
-  const run = runScenario('@heal-db-check', [`"-Dheal.db.check=${wanted.map(item => `${item.name}=${item.database}.${item.schema}`).join(',')}"`]);
+  const targets = wanted.map(item => `${item.name}=${item.database}.${item.schema}`).join(',');
+  console.log(`VERİTABANI BAĞLANTISI (${wanted.length} kaynak; ${directMode ? 'tnsnames.ora ile doğrudan, salt okunur' : 'projenin test komutu ve gateway sınıfı üzerinden'}, tabloya dokunmadan)`);
+  const run = directMode ? runProbe(['check', targets]) : runScenario('@heal-db-check', [`"-Dheal.db.check=${targets}"`]);
   const results = new Map([...run.output.matchAll(/HEAL-DB baglanti ([\w-]+): (tamam|hata) ([^\r\n]*)/g)].map(match => [match[1].toLowerCase(), { ok: match[2] === 'tamam', detail: match[3] }]));
   if (results.size === 0) {
     console.error(`Bağlantı denenemedi: ${failureOf(run.output)}`);
@@ -149,7 +194,8 @@ function connections() {
       console.log(`  [HATA]  ${item.name}: ${result.detail}`);
       console.log(`          -> ${/^izin-yok/.test(result.detail) ? 'Veritabanı adını panelde "İzinli test veritabanları" alanına ekleyin.'
         : /gatewayClass|gateway sinifi/.test(result.detail) ? 'Veri katmanı kurulmamış: Copilot\'a /veri-kurulumu yazın.'
-        : 'Veritabanı adı gateway\'in beklediği adla aynı mı, VPN ve test ortamı açık mı, mevcut testleriniz aynı veritabanına ulaşabiliyor mu kontrol edin.'}`);
+        : /sifresi bos|tnsnames|surucusu/.test(result.detail) ? 'Paneldeki ilgili alanı doldurup kaydedin.'
+        : 'ORA- koduna bakın: kullanıcı/şifre (01017), takma ad ya da servis (12154, 12514), ağ ya da VPN (12170, 12541).'}`);
     }
   }
   console.log(failed === 0 ? 'Bütün kaynaklara bağlanıldı.' : `${failed} kaynağa bağlanılamadı.`);
@@ -193,12 +239,15 @@ function status() {
 
   const direct = directConnection(named);
   const steps = [
-    ['1', 'Veri sınıfı (TestData.java)', Boolean(testData), 'kit deposundan support/TestData.java kopyalanır'],
-    ['2', 'Kit adımları (HealDbSteps.java, heal-db.feature)', Boolean(dbSteps && feature), 'kit deposundan steps/HealDbSteps.java ve features/heal-db.feature kopyalanır'],
+    // With the kit's own probe nothing has to be copied into the test project to read structure.
+    ...(directMode ? [] : [
+      ['1', 'Veri sınıfı (TestData.java)', Boolean(testData), 'kit deposundan support/TestData.java kopyalanır'],
+      ['2', 'Kit adımları (HealDbSteps.java, heal-db.feature)', Boolean(dbSteps && feature), 'kit deposundan steps/HealDbSteps.java ve features/heal-db.feature kopyalanır']
+    ]),
     gatewayName
       ? ['3', 'Bağlantı: projenin gateway sınıfı (db.gatewayClass)', Boolean(gatewayFile), 'ayardaki sınıf test kaynaklarında yok']
-      : ['3', `Bağlantı: tnsnames.ora ile doğrudan${direct.problems.length ? '' : ' (dosya, kullanıcı, şifre, sürücü hazır)'}`, direct.problems.length === 0,
-        `${direct.problems.join('; ')}. Ya da projenin kendi SQL yardımcısı kullanılacaksa /veri-kurulumu`],
+      : ['3', `Okuma bağlantısı: tnsnames.ora ile doğrudan, salt okunur${direct.problems.length ? '' : ' (dosya, kullanıcı, şifre, sürücü hazır)'}`, direct.problems.length === 0,
+        direct.problems.join('; ')],
     ['4', `İzinli test veritabanları (${allowed.length})`, allowed.length > 0, 'panelde "İzinli test veritabanları" alanı'],
     ['5', `Veri kaynakları (${named.map(item => item.name).join(', ') || 'yok'})`, named.length > 0, 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA'],
     ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db_schema ile ihtiyaç duyulan tablolar okunur'],
@@ -210,6 +259,7 @@ function status() {
   for (const [no, label, ok, fix] of steps) {
     console.log(`  [${ok ? 'TAMAM' : 'EKSİK'}] ${no}. ${label}${ok ? '' : `\n          -> ${fix}`}`);
   }
+  if (directMode) console.log(`  [BİLGİ] Kit test projesine dosya eklemez. Test kodu veritabanına ${testData ? 'TestData sınıfıyla' : 'projenin kendi SQL yardımcısıyla (mevcut testlerdeki gibi)'} ulaşır.`);
   if (ledger > 0) console.log(`  [UYARI] Testlerden kalan ${ledger} kayıt var: node tools/db.mjs --artik`);
   const next = steps.find(step => !step[2] && step[0] !== '7');
   console.log(next ? `Sıradaki adım: ${next[0]}. ${next[1]}` : 'Hazır: senaryolar yazılabilir.');
@@ -257,11 +307,7 @@ function directConnection(named) {
   const forAll = key => Boolean(process.env[key]) || (named.length > 0 && named.every(item => process.env[`${key}_${String(item.database).toUpperCase()}`]));
   if (!forAll('HEAL_DB_USER')) problems.push('panelde "Veritabanı kullanıcısı" boş');
   if (!forAll('HEAL_DB_PASSWORD')) problems.push('panelde "Veritabanı şifresi" boş');
-  const pom = path.join(testsRoot, 'pom.xml');
-  const driver = settings.db.dialect === 'h2' ? /<artifactId>h2</ : /ojdbc/i;
-  if (existsSync(pom) && !driver.test(readFileSync(pom, 'utf8'))) {
-    problems.push('pom.xml içinde Oracle JDBC sürücüsü (ojdbc) görünmüyor; üst pom\'dan gelmiyorsa test bağımlılığı olarak eklenmeli');
-  }
+  if (!driverJar()) problems.push('JDBC sürücüsü (.jar) bulunamadı: panelde "JDBC sürücüsü (.jar)" alanına ojdbc dosyasının yolunu yazın');
   return { problems };
 }
 

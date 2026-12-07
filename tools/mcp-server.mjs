@@ -131,7 +131,7 @@ const TOOLS = [
   },
   {
     name: 'heal_db_check',
-    description: 'Tests the database connection of the named data sources (or one) through the project\'s own test command and gateway: answers or not, response time, number of tables visible in the schema. Touches no table. Run it after sources are defined and whenever a database error is unclear.',
+    description: 'Tests the database connection of the named data sources (or one) with the kit\'s own read-only probe (tnsnames.ora alias; it takes names, never SQL): answers or not, response time, number of tables visible in the schema. Touches no table. Run it after sources are defined and whenever a database error is unclear.',
     properties: { source: text('Name of one data source. Leave out to check all.') },
     command: input => ['db.mjs', '--baglanti', ...(input.source ? ['--kaynak', input.source] : [])]
   },

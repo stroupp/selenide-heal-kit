@@ -24,8 +24,9 @@ const ENV_FIELDS = [
   { key: 'HEAL_UI_ROOT', label: 'React projesinin klasörü', hint: 'UI projesinin kökü' },
   { key: 'HEAL_BFF_ROOT', label: 'BFF projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
   { key: 'HEAL_BE_ROOT', label: 'BE projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
-  { key: 'HEAL_TNS_FILE', label: 'tnsnames.ora dosyası', hint: 'Tam yol. Verilirse testler veritabanına buradaki takma adlarla doğrudan bağlanır ve aşağıda seçilebilir' },
-  { key: 'HEAL_DB_USER', label: 'Veritabanı kullanıcısı', hint: 'Test ortamı kullanıcısı (tnsnames.ora ile bağlanırken)' },
+  { key: 'HEAL_TNS_FILE', label: 'tnsnames.ora dosyası', hint: 'Tam yol. Copilot tablo yapısını buradaki takma adlarla, salt okunur bağlantıyla okur; takma adlar aşağıda seçilebilir' },
+  { key: 'HEAL_DB_DRIVER_JAR', label: 'JDBC sürücüsü (.jar)', hint: 'ojdbc dosyasının tam yolu. Boşsa kullanıcı klasöründeki .m2 içinde aranır' },
+  { key: 'HEAL_DB_USER', label: 'Veritabanı kullanıcısı', hint: 'Test ortamında okuma yetkisi olan kullanıcı' },
   { key: 'HEAL_DB_PASSWORD', label: 'Veritabanı şifresi', secret: true, hint: 'Yalnızca heal.env içinde durur' },
   { key: 'HEAL_JAVA_HOME', label: 'Java 17 klasörü', hint: 'JAVA_HOME zaten 17 ise boş' },
   { key: 'HEAL_MVN', label: 'mvn.cmd yolu', hint: 'Maven PATH\'te ise ya da mvnw.cmd varsa boş' },
@@ -45,7 +46,7 @@ const CONFIG_FIELDS = [
   { key: 'snippetChars', label: 'LLM\'e giden parça (karakter)', hint: 'Varsayılan 4000', type: 'number' },
   { key: 'db.sources', label: 'Veri kaynakları', hint: 'Virgülle: ad=VERITABANI.SEMA. Örnek: musteri=TSTDB.CRM, kart=TSTDB.CARD. Copilot\'a kaynağın adını söylersiniz.', type: 'sources' },
   { key: 'db.allowedDatabases', label: 'İzinli test veritabanları', hint: 'Virgülle. Testler yalnızca bunlara dokunur; canlı ortam adı yazmayın', type: 'list' },
-  { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'tnsnames.ora ile bağlanıyorsanız boş. Projenin kendi SQL yardımcısı kullanılacaksa /veri-kurulumu doldurur', type: 'text' },
+  { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'Boş bırakın. Yalnızca tablo yapısı da projenin SQL yardımcısı üzerinden okunacaksa /veri-kurulumu doldurur', type: 'text' },
   { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
 ];
 

@@ -2,7 +2,7 @@
   "name": "heal-kit",
   "displayName": "Heal Kit",
   "description": "Selenide + Cucumber test akışı için ayar paneli, yerel LLM denemesi ve Copilot'a otomatik MCP kaydı.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "stroupp",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/stroupp/selenide-heal-kit" },

@@ -338,33 +338,37 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.6.3 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.3.vsix`). Eskisini kaldırmaya
-gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek").
+Eklentinin 0.6.4 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.4.vsix`). Eskisini kaldırmaya
+gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek"). **Test projesine dosya kopyalamak
+gerekmez.**
 
 | Alan | Ne yazılır |
 |---|---|
-| BFF projesinin klasörü, BE projesinin klasörü | Kodun bilgisayardaki klasörü. Yoksa boş; kurallar o zaman yalnızca UI'dan çıkar. |
+| tnsnames.ora dosyası | Dosyanın tam yolu. Kit tablo yapısını buradaki takma adlarla okur. |
+| JDBC sürücüsü (.jar) | ojdbc dosyasının tam yolu. Boşsa kullanıcı klasöründeki `.m2` içinde aranır. |
+| Veritabanı kullanıcısı, Veritabanı şifresi | Test ortamında okuma yetkisi olan kullanıcı. Şifre yalnızca `heal.env` içinde durur. |
 | Veri kaynakları | Virgülle `ad=VERITABANI.SEMA`. Örnek: `musteri=TESTDB.CRM, kart=TESTDB.CARD`. Adı siz seçersiniz. |
-| İzinli test veritabanları | Testlerin dokunabileceği veritabanı adları. Kaynaklardaki veritabanları burada da olmalı. |
-| tnsnames.ora dosyası | Dosyanın tam yolu. Verilirse testler oradaki takma adlarla doğrudan bağlanır. |
-| Veritabanı kullanıcısı, Veritabanı şifresi | Test ortamı kullanıcısı. Şifre yalnızca `heal.env` içinde durur. |
-| Veri gateway sınıfı | tnsnames.ora ile bağlanıyorsanız boş. Projenin kendi SQL yardımcısı kullanılacaksa `/veri-kurulumu` doldurur. |
+| İzinli test veritabanları | Kit'in bağlanabileceği veritabanı adları. Kaynaklardaki veritabanları burada da olmalı. |
+| BFF projesinin klasörü, BE projesinin klasörü | Kodun bilgisayardaki klasörü. Yoksa boş; kurallar o zaman yalnızca UI'dan çıkar. |
+| Veri gateway sınıfı | Boş bırakın. |
 
-### tnsnames.ora ile bağlanmak
+### Copilot veritabanına nasıl ulaşır
 
 *tnsnames.ora dosyası* alanını doldurup kaydedince *Veri kaynakları* alanının altında bir satır
 belirir: kısa ad, **dosyadan okunan takma adların listesi**, şema ve **Kaynağı ekle** düğmesi. Düğme
 kaynağı `ad=TAKMA_AD.SEMA` olarak ekler ve takma adı izinli listeye yazar; sonra **Kaydet**.
 
-- Adı canlı ortama benzeyen takma adlar (LIVE, PROD, PRD, DRC, CANLI) listede gösterilmez.
-- Bağlantıyı `TestData` içindeki yerleşik sınıf kurar; yazılacak kod yoktur. Tek koşul: Oracle JDBC
-  sürücüsü (ojdbc) test projesinin bağımlılıklarında olmalı. Yoksa bağlantı testi bunu söyler.
-- Kaynağın şeması oturumun geçerli şeması yapılır; sorgularda tablo adını şemasız yazabilirsiniz.
-- Bir veritabanının ayrı kullanıcısı varsa `heal.env` içine elle: `HEAL_DB_USER_<TAKMA_AD>` ve
-  `HEAL_DB_PASSWORD_<TAKMA_AD>`.
-- Testleri IntelliJ'den koştuğunuzda da çalışır: sınıf, ortam değişkeni yoksa proje klasöründeki
-  `heal.env` dosyasını okur.
-- Kit'in araçları yine yalnızca tablo yapısını okur; satır okuyan tek şey sizin test kodunuzdur.
+Bağlantıyı kit'in kendi küçük programı kurar (`tools/db/HealDbProbe.java`; JDK ile tek dosya olarak
+çalışır, derleme ya da proje değişikliği yok). Bu program:
+
+- yalnızca iki iş yapar: bağlantıyı dener ve adı verilen tabloların yapısını okur;
+- **SQL kabul etmez**, yalnızca ad alır (veritabanı, şema, tablo); Copilot onunla sorgu çalıştıramaz;
+- bağlantıyı **salt okunur** açar ve yalnızca sözlük görünümlerini sorgular: tablo satırı okumaz;
+- izinli listede olmayan bir veritabanına bağlanmaz.
+
+Adı canlı ortama benzeyen takma adlar (LIVE, PROD, PRD, DRC, CANLI) panel listesinde gösterilmez.
+Bir veritabanının ayrı kullanıcısı varsa `heal.env` içine elle: `HEAL_DB_USER_<TAKMA_AD>` ve
+`HEAL_DB_PASSWORD_<TAKMA_AD>`.
 
 Kaynak tanımlandıktan sonra Copilot'a yalnızca adını söylersiniz: "limitler sayfasına iş testi yaz,
 veriler **musteri** kaynağından". Copilot veritabanı ve şema adını tahmin etmez; ad tanımlı değilse durur.
@@ -375,10 +379,21 @@ node tools/db.mjs --baglanti                her kaynağa bağlanmayı dener
 node tools/db.mjs --baglanti --kaynak <ad>  yalnızca birini
 ```
 
+### Test kodu veritabanına nasıl ulaşır
+
+Projenin bugünkü yöntemiyle. Copilot mevcut testlerinizde SQL yardımcınızın nasıl çağrıldığına bakar
+(veritabanı adı, şema, sorgu; cevabın nasıl okunduğu) ve yeni senaryolarda aynı kalıbı kullanır.
+Yardımcınızın beklediği veritabanı adı tnsnames.ora'daki takma addan farklıysa test kodunda
+yardımcınızın adı kullanılır; kaynak tanımı yalnızca kit'in okuması içindir.
+
+Her ekleme kendi silme komutuyla yazılır ve senaryo düşse de çalışacak bir hook'ta silinir.
+Eklenenlerin otomatik silinmesini ve yarıda kalan koşuların kaydını isterseniz `TestData` sınıfını
+kullanabilirsiniz (aşağıda "İsteğe bağlı: TestData"); zorunlu değildir.
+
 ### Bağlantıyı denemek
 
 Panelde **Veritabanı bağlantısını dene** düğmesi (Copilot için `heal_db_check`). Her kaynak için
-projenin kendi test komutu ve gateway sınıfı üzerinden, hiçbir tabloya dokunmayan bir sorgu çalıştırır:
+hiçbir tabloya dokunmayan bir sorgu çalıştırır; birkaç saniye sürer, test koşusu başlatmaz:
 
 ```
   [TAMAM] musteri: bağlandı, 131 ms, şemada görünen tablo: 42
@@ -386,12 +401,12 @@ projenin kendi test komutu ve gateway sınıfı üzerinden, hiçbir tabloya doku
           -> Veritabanı adını panelde "İzinli test veritabanları" alanına ekleyin.
 ```
 
-- Deneme, test projesinin içinden çalışır (sürücü ve bağlantı oradadır); kısa bir test koşusu kadar
-  sürer. tnsnames.ora ile bağlanıyorsanız `/veri-kurulumu` beklemeden çalışır. Projenizin hook'u her senaryoda tarayıcı
-  açıyorsa burada da açılır.
 - "şemada görünen tablo: 0": bağlantı var ama şema adı yanlış ya da kullanıcının o şemayı görme
   yetkisi yok.
-- "kit senaryosu bulunamadı": `heal-db.feature` ve `HealDbSteps.java` eski; kit'ten yeniden kopyalayın.
+- "JDBC sürücüsü (.jar) bulunamadı": ojdbc dosyasının yolunu panele yazın. Dosya çoğunlukla
+  `.m2epository\com\oracle` altında ya da veritabanı istemcinizin klasöründedir.
+- `ORA-01017`: kullanıcı ya da şifre. `ORA-12154`, `ORA-12514`: takma ad ya da servis adı.
+  `ORA-12170`, `ORA-12541`: ağ ya da VPN.
 
 ### Eklentiyi güncellemek
 
@@ -437,28 +452,18 @@ Bilmeniz gerekenler:
   `Onay: bekliyor` ile yazılır, siz gözden geçirince `Onay: evet` olur. Onaysız senaryo yazılmaz.
 - BFF ve BE projelerinde hiçbir dosya değiştirilmez.
 
-### Veri katmanı nasıl çalışır
+### İsteğe bağlı: TestData
 
-Bütün veritabanı erişimi `TestData` sınıfından geçer; o da tek bir bağlantı sınıfına
-(`TestData.Gateway`) dayanır. İki seçenek var:
-
-- **tnsnames.ora ile doğrudan** (`db.gatewayClass` boş): yerleşik sınıf, panelde verdiğiniz dosyadaki
-  takma adla ve test kullanıcısıyla JDBC bağlantısı açar.
-- **Projenin kendi SQL yardımcısı** (`db.gatewayClass` dolu): `/veri-kurulumu` yardımcınızı çağıran
-  küçük bir sınıf yazar; yetkiler bugünkü testlerinizle aynıdır.
-
-Kit'in Node araçları veritabanına hiçbir zaman kendisi bağlanmaz; bağlantı her zaman test projesinin
-içinden kurulur.
+`TestData.java`, `HealDbSteps.java` ve `heal-db.feature` dosyalarını test projesine kopyalarsanız
+test kodu veritabanına bu sınıf üzerinden ulaşır ve eklediği her satır kendiliğinden silinir. Sınıf,
+`db.gatewayClass` ile adı verilen ve projenizin SQL yardımcısını çağıran küçük bir sınıfa dayanır
+(`/veri-kurulumu` yazar).
 
 | Metot | Ne yapar |
 |---|---|
 | `TestData.findOne(tarif, db, şema, sql)` | İlk satırı döndürür. Satır yoksa senaryo `veri-bulunamadi` ile düşer. |
 | `TestData.find(db, şema, sql)` | Satır listesi. Yalnızca `SELECT` çalıştırır. |
 | `TestData.insert(db, şema, insertSql, deleteSql)` | Satır ekler ve silme komutunu kaydeder. |
-
-Üçünün de kaynak adıyla çalışan kısa biçimi vardır; yeni kod bunu kullanır:
-`TestData.findOne(tarif, "musteri", sql)`, `TestData.find("musteri", sql)`,
-`TestData.insert("musteri", insertSql, deleteSql)`. Tanımlı olmayan bir ad `db-izin-yok` ile düşer.
 
 Güvenceler:
 
@@ -483,9 +488,9 @@ node tools/db.mjs --yapi              şimdiye kadar okunanlar (heal-db-yapi.jso
 node tools/db.mjs --tarifler          test kaynaklarındaki adlandırılmış veri metotları
 ```
 
-Yapı, test projesinin içinden okunur (kit'in `@heal-db-schema` senaryosu, projenin test komutuyla
-koşar); bu yüzden kısa bir test koşusu kadar sürer. Oracle'da `ALL_TAB_COLUMNS` ve `ALL_CONSTRAINTS`
-görünümleri sorgulanır; test kullanıcısının bunları okuma yetkisi olmalıdır.
+Oracle'da `ALL_TAB_COLUMNS` ve `ALL_CONSTRAINTS` görünümleri sorgulanır; kullanıcının bunları okuma
+yetkisi olmalıdır. `db.gatewayClass` doluysa yapı kit'in programıyla değil, test projesinin içinden
+(`@heal-db-schema` senaryosu) okunur ve kısa bir test koşusu kadar sürer.
 
 ### Dışarı çıkmaması gerekenler
 

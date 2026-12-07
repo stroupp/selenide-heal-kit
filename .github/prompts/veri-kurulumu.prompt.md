@@ -13,18 +13,18 @@ description: İş testleri için veri katmanını kurar: TestData, projenin SQL 
 - Veritabanından satır okuyup sohbete yazdırma. Denemeyi tablo yapısı okuyarak yap.
 - `heal.env` dosyasını açma.
 
-## Önce: bağlantı yolu
+## Önce: bu komut gerekli mi
 
-İki yol var; `heal_business_status` çıktısının 3. satırı hangisinin seçili olduğunu gösterir.
+Çoğu projede **gerekmez**. `heal_business_status` çıktısının 3. satırı "Okuma bağlantısı: tnsnames.ora
+ile doğrudan" diyorsa kit tablo yapısını kendi salt okunur bağlantısıyla okur ve test projesine hiçbir
+dosya eklenmez; test kodu da projenin mevcut SQL yardımcısını kullanır. O durumda yalnızca şunu yap:
+3. satır `EKSİK` ise hangi panel alanının boş olduğunu kullanıcıya söyle (tnsnames.ora dosyası, JDBC
+sürücüsü, kullanıcı, şifre), sonra `heal_db_check` ile dene. Şifreyi sorma, sohbete yazdırma,
+`heal.env` dosyasını açma.
 
-- **tnsnames.ora ile doğrudan (yazılacak kod yok).** Kullanıcı panelde *tnsnames.ora dosyası*,
-  *Veritabanı kullanıcısı* ve *Veritabanı şifresi* alanlarını doldurmuş ve `db.gatewayClass` boşsa
-  `TestData` kendi JDBC bağlantısını kullanır. Bu durumda aşağıdaki 2. ve 3. adımı **atla**; yalnızca
-  1, 5 ve 6. adımı yap. 3. satır "ojdbc görünmüyor" diyorsa kullanıcıya söyle: Oracle JDBC sürücüsü
-  test bağımlılığı olarak `pom.xml` dosyasına eklenmeli (sürümü ve koordinatı kullanıcı verir; tahmin
-  etme). Şifreyi sorma, sohbete yazdırma, `heal.env` dosyasını açma.
-- **Projenin kendi SQL yardımcısı üzerinden.** Doğrudan bağlantı yoksa ya da kullanıcı öyle istiyorsa
-  aşağıdaki adımların hepsini uygula.
+Aşağıdaki adımlar yalnızca şu iki durumda uygulanır: makineden veritabanına doğrudan bağlanılamıyor
+(tablo yapısı da projenin SQL yardımcısı üzerinden okunacak), ya da kullanıcı eklenen kayıtların
+otomatik silinmesi için `TestData` sınıfını istiyor.
 
 ## Adımlar
 

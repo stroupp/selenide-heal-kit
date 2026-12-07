@@ -73,9 +73,13 @@ temizlik ve özet. Adım atlama; onay adımında dur.
 - Veritabanı ve şema adını tahmin etme. Kullanıcının söylediği kaynak adını kullan
   (`heal_db_sources`; Java: `TestData.find("<kaynak>", sql)`; araç: `source`).
 
-- Veritabanına yalnızca `TestData` üzerinden eriş (`find`, `findOne`, `insert`). Projenin SQL
-  yardımcısını step ya da Page Object içinden doğrudan çağırma.
-- Her `insert` kendi `DELETE ... WHERE ...` komutuyla verilir; temizliği kit'in hook'u yapar.
+- Sen veritabanını yalnızca kit araçlarıyla ve yalnızca yapısıyla görürsün (`heal_db_check`,
+  `heal_db_schema`); bu araçlar salt okunurdur ve SQL kabul etmez.
+- Test kodu veritabanına projenin yöntemiyle ulaşır: test projesinde `TestData.java` varsa onunla,
+  yoksa projenin mevcut SQL yardımcısıyla ve mevcut testlerdeki kalıpla. Test projesine kit dosyası
+  kopyalama.
+- Her ekleme kendi `DELETE ... WHERE ...` komutuyla yazılır ve senaryo düşse de çalışacak bir hook'ta
+  silinir (`TestData` varsa bunu kit'in hook'u yapar).
   Mevcut kayıtları `UPDATE` ya da `DELETE` ile değiştirme.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale, kayıtlara sorgu sonucu dökme; terminalden
   SQL çalıştırma. Tablo yapısı için `heal_db_schema`, mevcut sorgular için `heal_data_recipes` kullan.
