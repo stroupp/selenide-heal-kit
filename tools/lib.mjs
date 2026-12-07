@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.7.3';
+export const KIT_VERSION = '0.8.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +53,8 @@ export const DEFAULT_CONFIG = {
   // database through the project's own SQL helper. allowedDatabases: the only databases tests may touch.
   // sources: named places to read from, so a person says "musteri" instead of a database and schema:
   //   [{ "name": "musteri", "database": "TSTDB", "schema": "CRM" }]
-  db: { gatewayClass: '', dialect: 'oracle', allowedDatabases: [], sources: [] },
+  // readRows: the kit may read the first rows of a table to profile its columns and to let the local model answer questions.
+  db: { gatewayClass: '', dialect: 'oracle', allowedDatabases: [], sources: [], readRows: false },
   // Ids inside a sub component of the page use the component's name as {page} ("component") or the page's ("page").
   subComponentSegment: 'component',
   // Folders, relative to the test project root.

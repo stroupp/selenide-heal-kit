@@ -73,8 +73,10 @@ temizlik ve özet. Adım atlama; onay adımında dur.
 - Veritabanı ve şema adını tahmin etme. Kullanıcının söylediği kaynak adını kullan
   (`heal_db_sources`; Java: `TestData.find("<kaynak>", sql)`; araç: `source`).
 
-- Sen veritabanını yalnızca kit araçlarıyla ve yalnızca yapısıyla görürsün (`heal_db_check`,
-  `heal_db_schema`); bu araçlar salt okunurdur ve SQL kabul etmez.
+- Sen veritabanını yalnızca kit araçlarıyla görürsün: bağlantı ve yapı (`heal_db_check`,
+  `heal_db_schema`), kolonların aldığı değerler (`heal_db_profile`: kişisel verisi çıkarılmış profil)
+  ve yerel modelin örnek satırlardan çıkardığı süzülmüş yorum (`heal_db_ask`). Satırların kendisini
+  görmezsin; bu araçlar salt okunurdur ve SQL kabul etmez.
 - Test kodu veritabanına projenin yöntemiyle ulaşır: test projesinde `TestData.java` varsa onunla,
   yoksa projenin mevcut SQL yardımcısıyla ve mevcut testlerdeki kalıpla. Test projesine kit dosyası
   kopyalama.
@@ -86,7 +88,8 @@ temizlik ve özet. Adım atlama; onay adımında dur.
   silinir (`TestData` varsa bunu kit'in hook'u yapar).
   Mevcut kayıtları `UPDATE` ya da `DELETE` ile değiştirme.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale, kayıtlara sorgu sonucu dökme; terminalden
-  SQL çalıştırma. Tablo yapısı için `heal_db_schema`, mevcut sorgular için `heal_data_recipes` kullan.
+  SQL çalıştırma. Tablo yapısı için `heal_db_schema`, kolon değerleri için `heal_db_profile`,
+  mevcut sorgular için `heal_data_recipes` kullan.
 - Sorguları `support/DataRecipes.java` içinde adlandırılmış metotlarda topla; step'lere SQL gömme.
 - Test verisi uydurma olmalı; gerçek müşteri adı, kimlik, hesap ya da kart numarası kullanma.
 - BFF ve BE projeleri yalnızca okunur; o projelerde hiçbir dosyayı değiştirme.

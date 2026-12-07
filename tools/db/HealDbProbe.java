@@ -4,9 +4,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -20,12 +23,16 @@ import java.util.regex.Pattern;
  * Read-only database probe of the kit. Run by tools/db.mjs as a single source file
  * (java -cp driver.jar tools/db/HealDbProbe.java ...); nothing is added to the test project.
  *
- * <p>It can do two things and nothing else:
+ * <p>It can do three things and nothing else:
  * <pre>
  *   check  name=DATABASE.SCHEMA,...            does each one answer, how fast, how many tables are visible
  *   schema DATABASE SCHEMA TABLE1,TABLE2       column names, types and keys of the given tables
+ *   rows   DATABASE SCHEMA TABLE N [COLUMN VALUE]  the first N rows of one table (at most 500), optionally
+ *                                              those where one column equals one value
  * </pre>
- * It takes names only, never SQL, and its queries read the data dictionary: no table row is read.
+ * It takes names only, never SQL. check and schema read the data dictionary; rows reads table rows and is
+ * run by tools/db.mjs only when the user switched it on (db.readRows). The rows go to the kit, which shows
+ * the assistant a profile with personal data cut out, or hands them to the local model.
  * The connection is opened read-only.
  *
  * <p>Settings come from the environment (tools/db.mjs loads heal.env): HEAL_TNS_FILE, HEAL_DB_USER,
@@ -43,8 +50,10 @@ public class HealDbProbe {
             check(args[1]);
         } else if (args.length == 4 && args[0].equals("schema")) {
             schema(args[1], args[2], args[3]);
+        } else if ((args.length == 5 || args.length == 7) && args[0].equals("rows")) {
+            rows(args[1], args[2], args[3], args[4], args.length == 7 ? args[5] : null, args.length == 7 ? args[6] : null);
         } else {
-            System.out.println("HEAL-DB hata: kullanim: check <ad=VERITABANI.SEMA,...> | schema <veritabani> <sema> <T1,T2>");
+            System.out.println("HEAL-DB hata: kullanim: check <ad=VERITABANI.SEMA,...> | schema <veritabani> <sema> <T1,T2> | rows <veritabani> <sema> <tablo> <adet> [<kolon> <deger>]");
             System.exit(2);
         }
     }
@@ -113,6 +122,73 @@ public class HealDbProbe {
             System.exit(1);
         }
         System.out.println("HEAL-DB yapi " + json.append("}}"));
+    }
+
+    /**
+     * The first rows of one table, optionally those where one column equals one value. The statement is
+     * built here from checked names; the value is bound, never pasted. Large objects are left out.
+     */
+    private static void rows(String database, String schema, String tableName, String limitText, String column, String value) {
+        String owner = schema.toUpperCase(Locale.ROOT);
+        String table = tableName.toUpperCase(Locale.ROOT);
+        StringBuilder json = new StringBuilder("{\"columns\":[");
+        try (Connection connection = open(database)) {
+            if (!NAME.matcher(owner).matches() || !NAME.matcher(table).matches() || (column != null && !NAME.matcher(column).matches())) {
+                throw new IllegalStateException("izin-yok: gecersiz sema, tablo ya da kolon adi");
+            }
+            int limit = Math.max(1, Math.min(500, Integer.parseInt(limitText)));
+            String filter = column == null ? "" : column.toUpperCase(Locale.ROOT) + " = ?";
+            String sql = "SELECT * FROM " + owner + "." + table + (ORACLE
+                ? " WHERE " + (filter.isEmpty() ? "" : filter + " AND ") + "ROWNUM <= " + limit
+                : (filter.isEmpty() ? "" : " WHERE " + filter) + " LIMIT " + limit);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setQueryTimeout(60);
+                statement.setMaxRows(limit);
+                if (column != null) {
+                    statement.setString(1, value);
+                }
+                try (ResultSet result = statement.executeQuery()) {
+                    ResultSetMetaData meta = result.getMetaData();
+                    List<Integer> kept = new ArrayList<>();
+                    for (int index = 1; index <= meta.getColumnCount(); index++) {
+                        int type = meta.getColumnType(index);
+                        boolean large = type == Types.BLOB || type == Types.CLOB || type == Types.NCLOB || type == Types.BINARY || type == Types.VARBINARY
+                            || type == Types.LONGVARBINARY || type == Types.LONGVARCHAR || type == Types.LONGNVARCHAR || type == Types.SQLXML
+                            || type == Types.STRUCT || type == Types.ARRAY || type == Types.OTHER || type == Types.JAVA_OBJECT || type == Types.REF_CURSOR;
+                        if (!large) {
+                            json.append(kept.isEmpty() ? "" : ",").append(quote(meta.getColumnLabel(index).toUpperCase(Locale.ROOT)));
+                            kept.add(index);
+                        }
+                    }
+                    json.append("],\"rows\":[");
+                    boolean firstRow = true;
+                    while (result.next()) {
+                        json.append(firstRow ? "[" : ",[");
+                        firstRow = false;
+                        for (int position = 0; position < kept.size(); position++) {
+                            int index = kept.get(position);
+                            String text = result.getString(index);
+                            int type = meta.getColumnType(index);
+                            boolean number = type == Types.NUMERIC || type == Types.DECIMAL || type == Types.INTEGER || type == Types.BIGINT
+                                || type == Types.SMALLINT || type == Types.TINYINT || type == Types.FLOAT || type == Types.DOUBLE || type == Types.REAL;
+                            json.append(position == 0 ? "" : ",");
+                            if (text == null) {
+                                json.append("null");
+                            } else if (number && text.matches("-?\\d{1,15}(\\.\\d+)?")) {
+                                json.append(text);
+                            } else {
+                                json.append(quote(text.length() > 200 ? text.substring(0, 200) : text));
+                            }
+                        }
+                        json.append(']');
+                    }
+                }
+            }
+        } catch (Exception error) {
+            System.out.println("HEAL-DB hata: " + describe(error));
+            System.exit(1);
+        }
+        System.out.println("HEAL-DB satirlar " + json.append("]}"));
     }
 
     private static Connection open(String database) throws SQLException {

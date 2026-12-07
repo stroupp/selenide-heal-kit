@@ -156,6 +156,32 @@ const TOOLS = [
     command: input => ['servis.mjs', '--sor', input.question, ...(input.endpoint ? ['--uc', input.endpoint] : [])]
   },
   {
+    name: 'heal_db_profile',
+    description: 'Column profile of ONE table from its first rows: for each column the values it takes (codes, numbers, date range, how often empty). Rows are not returned and personal data columns (names, phone, e-mail, IBAN, address, id and card numbers) are hidden. Use it after heal_db_schema to learn which values a status or type column really holds before writing an insert. It is a sample, not the whole table. Optional filter: one column equals one value. Off until the user switches it on in the panel; if it says so, tell the user and continue with heal_db_schema.',
+    properties: {
+      source: text('Name of a data source (db.sources).'),
+      table: text('One table name.'),
+      column: text('Optional filter column. Needs value.'),
+      value: text('Optional filter value: rows where column equals this.'),
+      rows: text('How many rows to sample, at most 500. Default 200.')
+    },
+    required: ['source', 'table'],
+    command: input => ['db.mjs', '--profil', '--kaynak', input.source, '--tablo', input.table, ...(input.column && input.value !== undefined ? ['--kolon', input.column, '--deger', String(input.value)] : []), ...(input.rows ? ['--satir', String(input.rows)] : [])]
+  },
+  {
+    name: 'heal_db_ask',
+    description: 'Asks the LOCAL model a question about sample rows of ONE table. The local model reads the rows; you get its conclusion with personal values cut out. Use it to learn what a record in a given state looks like ("which columns are filled together when STATUS is B?", "what distinguishes rows with TYPE 301?") so that the insert a scenario writes is realistic. Ask for conditions, not for a specific existing record to reuse: tests insert their own rows or look a row up by condition at run time. One concrete question at a time. You cannot send SQL; narrow the sample with column and value.',
+    properties: {
+      question: text('The question, in Turkish or English.'),
+      source: text('Name of a data source (db.sources).'),
+      table: text('One table name.'),
+      column: text('Optional filter column. Needs value.'),
+      value: text('Optional filter value: rows where column equals this.')
+    },
+    required: ['question', 'source', 'table'],
+    command: input => ['db.mjs', '--sor', input.question, '--kaynak', input.source, '--tablo', input.table, ...(input.column && input.value !== undefined ? ['--kolon', input.column, '--deger', String(input.value)] : [])]
+  },
+  {
     name: 'heal_layer_map',
     description: 'For business rules: follows a page\'s service calls from the UI code to the BFF endpoint and on to the BE endpoint, and lists for each endpoint where validations, permission checks, thrown errors and SQL are (file and line). Pattern based; what it cannot match it says so and you search by hand.',
     properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".') },

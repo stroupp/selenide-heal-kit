@@ -25,7 +25,9 @@ tek satır yaz: `Adım N/9 tamam: <ne yapıldı>`. Bir adım kullanıcıdan bilg
   (yardımcı kendi takma adlarını kullanabilir). Mevcut testlerde aynı şema için ne yazıldıysa onu kullan;
   örnek yoksa kullanıcıya sor.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale ya da kayıtlara sorgu sonucu dökme;
-  terminalden SQL çalıştırma. Tabloyu tanımak için yalnızca yapısı okunur (`heal_db_schema`).
+  terminalden SQL çalıştırma. Tabloyu tanımak için yapısını (`heal_db_schema`), kolonların aldığı
+  değerleri (`heal_db_profile`) ve yerel modelin örnek satırlardan çıkardığı yorumu (`heal_db_ask`)
+  kullan; satırların kendisini sen görmezsin.
 - Veritabanı ve şema adını **tahmin etme**. Kullanıcının panelde tanımladığı kaynak adlarını kullan
   (`heal_db_sources`). Kullanıcı kaynak söylemediyse ve birden çok kaynak varsa sor.
 - Her ekleme, kendi `DELETE ... WHERE ...` komutuyla birlikte yazılır; silme yalnızca o senaryonun
@@ -94,6 +96,18 @@ Onaylanan kuralların "Gereken veri" kolonundaki tablolar için `heal_db_schema`
 
 - Zorunlu kolonlara, birincil ve yabancı anahtarlara bak: ekleme sırası üst tablodan alt tabloya.
 - Tablo "bulunamadı" derse adı kullanıcıya sor; tahmin etme. Kaynak yanlış olabilir.
+- **Kolonların gerçekte aldığı değerlere bak.** Ekleme yapacağın ya da koşulla arayacağın her tablo
+  için `heal_db_profile` aracını çağır (terminal: `node tools/db.mjs --profil --kaynak <ad> --tablo T`).
+  Durum, tip ve bayrak kolonlarının hangi değerleri aldığını, hangi kolonların çoğunlukla boş kaldığını
+  buradan öğren; insert'te uydurma kod kullanma, profilde gördüğün değerleri kullan. Kuralın koşulu bir
+  değere bağlıysa profili o değerle daralt (`column`, `value`).
+- **Kolonlar arası ilişki gerekiyorsa** `heal_db_ask` ile yerel modele tek ve somut bir soru sor
+  ("DURUM B olan kayıtlarda hangi kolonlar dolu, A olanlardan farkı ne?"). Cevaba göre yeni soru sor.
+  Modelden **koşul** iste, belirli bir kaydın anahtarını değil: senaryo ya kendi satırını ekler ya da
+  koşula uyan kaydı çalışırken projenin yardımcısıyla arar. Cevap bir yorumdur; zorunlu kolonları ve
+  anahtarları yine tablo yapısından doğrula.
+- Bu iki araç "kapalı" derse kullanıcıya hangi panel alanının açılacağını bir kez söyle ve tablo
+  yapısıyla devam et; ısrar etme.
 - Okuduğun tabloları ve her biri için "okunacak mı, eklenecek mi" kararını bir satırla özetle.
 
 ### 7. Veri tarifleri

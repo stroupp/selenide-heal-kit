@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Test data tools for business scenarios. Nothing here reads table rows.
+// Test data tools for business scenarios. Table rows are read only by --profil and --sor, and only when
+// the user switched that on (db.readRows); the rows themselves are never printed.
 //
 //   node tools/db.mjs --yapi --db <database> --sema <schema> --tablo T1,T2
 //       Table structure only: column names, types, keys. Runs the kit scenario @heal-db-schema
@@ -12,6 +13,10 @@
 //   node tools/db.mjs --baglanti [--kaynak <name>]
 //       Connection check: for each named source runs a query that touches no table (@heal-db-check)
 //       and says whether it answered, how fast, and how many tables the schema shows.
+//   node tools/db.mjs --profil --kaynak <name> --tablo T [--kolon C --deger V] [--satir N]
+//       Column profile from the first rows of one table: which values each column takes, personal data cut out.
+//   node tools/db.mjs --sor "<question>" --kaynak <name> --tablo T [--kolon C --deger V]
+//       The local model reads sample rows and answers; only its filtered answer is printed.
 //   node tools/db.mjs --durum [--sayfa <page>]   what is ready for business tests and what is missing
 //   node tools/db.mjs --artik                    rows inserted by tests and not removed (count per table)
 //   node tools/db.mjs --artik --temizle          remove them (runs @heal-db-cleanup)
@@ -22,7 +27,9 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describe, filterAnswer, noteValue, sealed } from './kisisel.mjs';
 import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
+import { chat, llmConfigured } from './llm.mjs';
 
 loadEnv();
 startRun('db');
@@ -39,7 +46,9 @@ if (process.env.HEAL_TNS_FILE && existsSync(process.env.HEAL_TNS_FILE) && statSy
 }
 const directMode = !settings.db.gatewayClass && Boolean(process.env.HEAL_TNS_FILE || process.env.HEAL_DB_JDBC_URL);
 
-if (options.baglanti) connections();
+if (typeof options.sor === 'string') await tableAsk(options.sor);
+else if (options.profil) tableProfile();
+else if (options.baglanti) connections();
 else if (options.durum) status();
 else if (options.kaynaklar) sources();
 else if (options.tarifler) recipes();
@@ -73,14 +82,14 @@ function runProbe(args) {
   const java = process.env.HEAL_JAVA_HOME ? path.join(process.env.HEAL_JAVA_HOME, 'bin', 'java') : 'java';
   const probe = path.join(path.dirname(fileURLToPath(import.meta.url)), 'db', 'HealDbProbe.java');
   const result = spawnSync(java, ['-cp', jar, probe, ...args], {
-    cwd: testsRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 120000,
+    cwd: testsRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000,
     env: { ...process.env, HEAL_DB_ALLOWED: (settings.db.allowedDatabases ?? []).join(','), HEAL_DB_DIALECT: settings.db.dialect ?? 'oracle' }
   });
   if (result.error) {
     return { ok: false, output: 'HEAL-DB hata: db-hatasi: java çalıştırılamadı (Java 11 ya da üstü gerekir; panelde "Java 17 klasörü")' };
   }
   const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-  runLog(`sonda: ${args[0]}\ncikis kodu: ${result.status}\n${output.replace(/HEAL-DB yapi .*/, 'HEAL-DB yapi (cikti kisaltildi)')}`, `veritabani sondasi ${args[0]}`);
+  runLog(`sonda: ${args[0]}\ncikis kodu: ${result.status}\n${output.replace(/HEAL-DB (yapi|satirlar) .*/, 'HEAL-DB $1 (cikti kayda yazilmadi)')}`, `veritabani sondasi ${args[0]}`);
   return { ok: result.status === 0, output };
 }
 
@@ -157,6 +166,123 @@ function print(tables) {
       console.log(`  ${column.name.padEnd(30)} ${`${column.type}${length}`.padEnd(22)} ${column.nullable ? 'boş olabilir' : 'ZORUNLU'}${key}${reference}${unique}`);
     }
   }
+}
+
+// ---------- sample rows: column profile and questions to the local model ----------
+
+/** Reads the first rows of the table named on the command line. Exits with a message when it may not or cannot. */
+function sampleRows(limit) {
+  if (settings.db.readRows !== true) {
+    console.error('Tablolardan örnek kayıt okumak kapalı. Açmak için panelde "Tablolardan örnek kayıt okunsun" alanına evet yazın '
+      + '(heal.config.json: db.readRows). Kit ilk satırları okur; asistana yalnızca kişisel verisi çıkarılmış kolon profili ya da yerel modelin süzülmüş cevabı gösterilir.');
+    process.exit(2);
+  }
+  if (!directMode) {
+    console.error('Örnek kayıt okuma yalnızca doğrudan bağlantıda çalışır (panel: tnsnames.ora dosyası dolu, "Gateway sınıfı" boş).');
+    process.exit(2);
+  }
+  const source = typeof options.kaynak === 'string' ? (settings.db.sources ?? []).find(item => item.name.toLowerCase() === options.kaynak.toLowerCase()) : undefined;
+  if (typeof options.kaynak === 'string' && !source) {
+    console.error(`"${options.kaynak}" adlı veri kaynağı yok. Tanımlı kaynaklar: ${(settings.db.sources ?? []).map(item => item.name).join(', ') || 'yok'}.`);
+    process.exit(2);
+  }
+  const database = String(source?.database ?? options.db ?? '');
+  const schema = String(source?.schema ?? options.sema ?? '');
+  const table = typeof options.tablo === 'string' ? options.tablo.trim().toUpperCase() : '';
+  const column = typeof options.kolon === 'string' ? options.kolon.trim().toUpperCase() : undefined;
+  const value = options.deger === undefined || options.deger === true ? undefined : String(options.deger);
+  if (!database || !schema || !table || ![database, schema, table, column ?? 'X'].every(name => NAME.test(name)) || (column === undefined) !== (value === undefined)) {
+    console.error('Kullanım: node tools/db.mjs --profil|--sor "<soru>" --kaynak <ad> --tablo <TEK_TABLO> [--kolon <KOLON> --deger <değer>] [--satir <adet>]');
+    process.exit(2);
+  }
+  const run = runProbe(['rows', database, schema, table, String(limit), ...(column ? [column, value] : [])]);
+  const found = /HEAL-DB satirlar (\{.*\})/.exec(run.output);
+  const name = `${database}.${schema}.${table}`.toUpperCase();
+  if (!found) {
+    console.error(`Tablo okunamadı: ${failureOf(run.output)}`);
+    journal({ tool: 'db', action: 'satir', status: 'failed' });
+    process.exit(1);
+  }
+  const data = JSON.parse(found[1]);
+  const filter = column ? `${column} = ${value}` : undefined;
+  if (data.rows.length === 0) {
+    console.log(`${name}: ${filter ? `"${filter}" koşuluna uyan satır yok` : 'tabloda satır yok'} (ya da kullanıcının bu tabloyu okuma yetkisi yok).`);
+    journal({ tool: 'db', action: 'satir', status: 'empty' });
+    process.exit(0);
+  }
+  // Each column described the same way a field of a service answer is; the table name is the parent of the column.
+  const columns = data.columns.map((columnName, index) => {
+    const field = { types: new Set(), values: [], sizes: [] };
+    for (const row of data.rows) {
+      const cell = row[index];
+      field.types.add(cell === null ? 'boş' : typeof cell === 'number' ? 'sayı' : /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?)?$/.test(cell) ? 'tarih' : 'metin');
+      if (cell !== null) field.values.push(cell);
+    }
+    return { name: columnName, filled: field.values.length, ...describe(`${table}.${columnName}`, field) };
+  });
+  return { name, table, filter, data, columns };
+}
+
+function tableProfile() {
+  const limit = Math.max(1, Math.min(500, Number(options.satir) || 200));
+  const sample = sampleRows(limit);
+  const total = sample.data.rows.length;
+  console.log(`TABLO PROFİLİ ${sample.name} (${total === limit ? `ilk ${total} satır` : `${total} satır`}${sample.filter ? `, koşul: ${sample.filter}` : ''}; satırlar gösterilmez, kişisel veri kolonları gizlidir)`);
+  const width = Math.min(34, Math.max(...sample.columns.map(column => column.name.length)));
+  for (const column of sample.columns) {
+    const empty = total - column.filled;
+    console.log(`  ${column.name.padEnd(width)}  ${column.type.padEnd(20)} ${column.filled === 0 ? 'hep boş' : column.text}${empty > 0 && column.filled > 0 ? `   (${empty} satırda boş)` : ''}`);
+  }
+  console.log('\nBu bir örnektir: tablonun tamamı değil. Kolonların birlikte nasıl dolduğunu sormak için: --sor "<soru>" (yerel model okur).');
+  journal({ tool: 'db', action: 'profil', status: 'ok', rows: total, columns: sample.columns.length, hidden: sample.columns.filter(column => column.hidden).length, filtered: Boolean(sample.filter) });
+}
+
+async function tableAsk(question) {
+  if (settings.service.askLocalLlm !== true) {
+    console.error('Yerel modele soru sormak kapalı. Açmak için panelde "Veriyi yerel LLM yorumlasın" alanına evet yazın (heal.config.json: service.askLocalLlm).');
+    process.exit(2);
+  }
+  if (!llmConfigured()) {
+    console.error('Yerel LLM adresi tanımlı değil (panel: Yerel LLM adresi).');
+    process.exit(2);
+  }
+  const sample = sampleRows(Math.max(1, Math.min(500, Number(options.satir) || 100)));
+  // As many rows as fit the character budget, one JSON array per line under a header line.
+  const budget = Number(settings.service.llmChars) || 12000;
+  const lines = [JSON.stringify(sample.data.columns)];
+  let used = lines[0].length;
+  let sent = 0;
+  for (const row of sample.data.rows) {
+    const line = JSON.stringify(row);
+    if (used + line.length > budget) break;
+    lines.push(line);
+    used += line.length;
+    sent++;
+  }
+  const messages = [
+    {
+      role: 'system',
+      content: 'Bir test mühendisine yardım ediyorsun. Sana bir veritabanı tablosundan örnek satırlar verilecek: ilk satır kolon adları, sonraki her satır bir kayıt. '
+        + 'Soruyu yalnızca bu veriye dayanarak, Türkçe ve kısa cevapla. Kolonlara adlarıyla, kodlara değerleriyle değin; kaç satırda görüldüğünü söyle. '
+        + 'Amaç test verisinin nasıl olması gerektiğini anlamak: hangi kolon hangi değerleri alıyor, hangi kolonlar birlikte doluyor, bir durumdaki kayıt nasıl görünüyor. '
+        + 'Tip, kod, durum, tutar, tarih ve müşteri no, hesap no gibi iç numaraları geldiği gibi yaz. Kişi adı, telefon, e-posta, IBAN, adres, kimlik no, kart no ve doğum tarihi gibi değerleri ASLA yazma. '
+        + 'Bu bir örnektir, tablonun tamamı değil: "hiç yok" deme, "örnekte yok" de. Veride olmayan bir şeyi tahmin etme.'
+    },
+    { role: 'user', content: `Soru: ${question}\n\nTablo: ${sample.table}${sample.filter ? ` (koşul: ${sample.filter})` : ''}\n${lines.join('\n')}` }
+  ];
+  const answer = await chat(messages, { title: 'tablo yorumu', timeoutMs: 180000, logRequest: `soru: ${question}\n(satirlar kayda yazilmadi; ${sent} satir, ${used} karakter)`, logResponse: false });
+  if (!answer.ok) {
+    console.error(`Yerel model cevap vermedi: ${answer.hint ?? `HTTP ${answer.status}`}`);
+    journal({ tool: 'db', action: 'sor', status: 'failed' });
+    process.exit(1);
+  }
+  const bag = { secrets: new Set(), visible: new Set() };
+  sample.columns.forEach((column, index) => sample.data.rows.forEach(row => noteValue(bag, row[index], column.hidden)));
+  const filtered = filterAnswer(answer.content, sealed(bag));
+  console.log(`YEREL MODELİN YORUMU (${sample.name}, ${sent} satır okundu${sent < sample.data.rows.length ? '; kalanı bütçeye sığmadı' : ''}${filtered.cut ? `; ${filtered.cut} gizli değer cevaptan çıkarıldı` : ''})`);
+  console.log(filtered.text);
+  console.log('\nNot: bu bir modelin örnek satırlardan çıkardığı yorumdur. Test verisini buna göre kurarken zorunlu kolonları tablo yapısından doğrulayın.');
+  journal({ tool: 'db', action: 'sor', status: 'ok', rows: sent, chars: used, cut: filtered.cut, ms: answer.ms });
 }
 
 /** Tries every named source (or one) through the project's own test command and gateway. */

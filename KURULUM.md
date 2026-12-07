@@ -132,7 +132,7 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
 `heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`, `heal_db_schema`, `heal_data_recipes`, `heal_db_leftovers`.
+`heal_profile`, `heal_note`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
 
 Araçlar görünmüyorsa:
 
@@ -338,7 +338,7 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.7.0 sürümü gerekir (`vscode-extension/dist/heal-kit-0.7.0.vsix`). Eskisini kaldırmaya
+Eklentinin güncel sürümü gerekir (`vscode-extension/dist/` içindeki `.vsix`). Eskisini kaldırmaya
 gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek"). **Test projesine dosya kopyalamak
 gerekmez.**
 
@@ -350,6 +350,7 @@ gerekmez.**
 | Veri kaynakları | Virgülle `ad=VERITABANI.SEMA`. Örnek: `musteri=TESTDB.CRM, kart=TESTDB.CARD`. Adı siz seçersiniz. |
 | İzinli test veritabanları | Kit'in bağlanabileceği veritabanı adları. Kaynaklardaki veritabanları burada da olmalı. |
 | BFF projesinin klasörü, BE projesinin klasörü | Kodun bilgisayardaki klasörü. Yoksa boş; kurallar o zaman yalnızca UI'dan çıkar. |
+| Tablolardan örnek kayıt okunsun | İsteğe bağlı; `evet` yazılırsa kolon profili ve yerel modele soru açılır (aşağıda "Tablolardaki değerleri tanımak"). |
 | Veri gateway sınıfı | Boş bırakın. |
 
 ### Copilot veritabanına nasıl ulaşır
@@ -428,7 +429,7 @@ biçimine uyan bir ürün kodu) için adını *Servis profilinde her zaman gör�
 yorumunda yalnızca gizli alanların değerleri kesilir; görünür bir alanın da taşıdığı değer (tip kodu
 301 gibi) olduğu gibi kalır. Sayıların da görünmemesi için *Servis profilinde gösterilen* alanına `shape` yazın.
 
-**3. Yorum: yerel model.** Panelde *Servis verisini yerel LLM yorumlasın* alanına `evet` yazarsanız
+**3. Yorum: yerel model.** Panelde *Veriyi yerel LLM yorumlasın* alanına `evet` yazarsanız
 Copilot yerel modele soru sorabilir ("bloke kayıtlarda ortak olan ne?"). Yerel model cevapların **tam
 değerlerini** okur; Copilot'a yalnızca modelin cevabı gider ve gizli alanların değerleri cevaptan
 kesilir. Yerel model banka içinde çalışmıyorsa bu ayarı açmayın.
@@ -540,7 +541,8 @@ node tools/db.mjs --artik --temizle   kalanları sil
 
 ### Copilot veritabanında ne görür
 
-Yalnızca tablo yapısını: kolon adları, tipler, zorunlu kolonlar, anahtarlar. Satır görmez.
+Varsayılan olarak yalnızca tablo yapısını: kolon adları, tipler, zorunlu kolonlar, anahtarlar.
+Satırları hiçbir durumda görmez.
 
 ```
 node tools/db.mjs --yapi --kaynak <ad> --tablo T1,T2
@@ -552,6 +554,33 @@ node tools/db.mjs --tarifler          test kaynaklarındaki adlandırılmış ve
 Oracle'da `ALL_TAB_COLUMNS` ve `ALL_CONSTRAINTS` görünümleri sorgulanır; kullanıcının bunları okuma
 yetkisi olmalıdır. `db.gatewayClass` doluysa yapı kit'in programıyla değil, test projesinin içinden
 (`@heal-db-schema` senaryosu) okunur ve kısa bir test koşusu kadar sürer.
+
+### Tablolardaki değerleri tanımak (isteğe bağlı)
+
+Tablo yapısı bir durum kolonunun `VARCHAR2(1)` olduğunu söyler, hangi değerleri aldığını söylemez.
+Panelde *Tablolardan örnek kayıt okunsun* alanına `evet` yazarsanız kit bir tablonun ilk satırlarını
+okuyabilir (salt okunur bağlantı, en çok 500 satır, büyük nesne kolonları atlanır). Satırlar Copilot'a
+gitmez; iki şey gider:
+
+```
+node tools/db.mjs --profil --kaynak <ad> --tablo T                         kolon profili
+node tools/db.mjs --profil --kaynak <ad> --tablo T --kolon DURUM --deger B  yalnızca DURUM = B olanlar
+node tools/db.mjs --sor "<soru>" --kaynak <ad> --tablo T                   yerel model okur ve cevaplar
+```
+
+**Kolon profili** (Copilot aracı: `heal_db_profile`) her kolon için aldığı değerleri, sayı ve tarih
+aralığını, kaç satırda boş olduğunu verir. Kişisel veri kolonları servis profilindeki aynı kuralla
+gizlenir (ad, telefon, e-posta, IBAN, adres, kimlik no, kart no); *gizlenecek alanlar* ve *her zaman
+görünecek alanlar* listeleri kolon adları için de geçerlidir.
+
+**Yerel modele soru** (Copilot aracı: `heal_db_ask`) için ayrıca *Veriyi yerel LLM yorumlasın* alanı
+`evet` olmalıdır. Yerel model örnek satırları okur ("DURUM B olan kayıtlarda hangi kolonlar dolu?");
+Copilot'a yalnızca cevabı gider ve gizli kolonların değerleri cevaptan çıkarılır. Satırlar ve modelin
+ham cevabı kayıtlara yazılmaz.
+
+Sınırlar: Copilot SQL gönderemez, yalnızca kaynak, tablo ve tek bir "kolon = değer" koşulu verir.
+Okunan şey tablonun tamamı değil ilk satırlarıdır; sayım ya da "hiç yok" sonucu çıkarılamaz. Kullanıcının
+tabloda `SELECT` yetkisi olmalıdır. `db.gatewayClass` doluyken çalışmaz.
 
 ### Dışarı çıkmaması gerekenler
 

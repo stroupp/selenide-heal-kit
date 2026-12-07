@@ -14,7 +14,8 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
 ## Kurallar
 
 - UI, BFF ve BE projelerinde **hiçbir dosyayı değiştirme**; yalnızca oku.
-- Veritabanından satır okuma. Tablo yapısı gerekiyorsa `heal_db_schema` aracını kullan.
+- Veritabanından satır okuma. Tablo yapısı gerekiyorsa `heal_db_schema`, bir kolonun aldığı değerler
+  gerekiyorsa `heal_db_profile` aracını kullan.
 - Koddan çıkardığın şey kodun **ne yaptığıdır**, ne yapması gerektiği değil. Emin olmadığın her kuralı
   işaretle; tahmini kural diye yazma.
 - Her kuralın **kaynağını** yaz (`dosya:satır`). Kaynağını gösteremediğin kuralı tabloya koyma;
