@@ -13,6 +13,19 @@ description: İş testleri için veri katmanını kurar: TestData, projenin SQL 
 - Veritabanından satır okuyup sohbete yazdırma. Denemeyi tablo yapısı okuyarak yap.
 - `heal.env` dosyasını açma.
 
+## Önce: bağlantı yolu
+
+İki yol var; `heal_business_status` çıktısının 3. satırı hangisinin seçili olduğunu gösterir.
+
+- **tnsnames.ora ile doğrudan (yazılacak kod yok).** Kullanıcı panelde *tnsnames.ora dosyası*,
+  *Veritabanı kullanıcısı* ve *Veritabanı şifresi* alanlarını doldurmuş ve `db.gatewayClass` boşsa
+  `TestData` kendi JDBC bağlantısını kullanır. Bu durumda aşağıdaki 2. ve 3. adımı **atla**; yalnızca
+  1, 5 ve 6. adımı yap. 3. satır "ojdbc görünmüyor" diyorsa kullanıcıya söyle: Oracle JDBC sürücüsü
+  test bağımlılığı olarak `pom.xml` dosyasına eklenmeli (sürümü ve koordinatı kullanıcı verir; tahmin
+  etme). Şifreyi sorma, sohbete yazdırma, `heal.env` dosyasını açma.
+- **Projenin kendi SQL yardımcısı üzerinden.** Doğrudan bağlantı yoksa ya da kullanıcı öyle istiyorsa
+  aşağıdaki adımların hepsini uygula.
+
 ## Adımlar
 
 1. **Dosyaları kontrol et.** Test projesinde şunlar olmalı (yoksa kullanıcıdan kit deposundan
@@ -41,7 +54,7 @@ description: İş testleri için veri katmanını kurar: TestData, projenin SQL 
    kullanıcı Heal Kit panelindeki *Veri kaynakları* alanından da girebilir (`ad=VERITABANI.SEMA`);
    panelde girilmişse üzerine yazma.
 5. **`.gitignore`.** `heal-db-defter.jsonl` ve `heal-db-yapi.json` satırlarını ekle.
-6. **Dene.** Kullanıcıdan bildiği bir tablo adı iste ve `heal_db_schema` aracını çağır
+6. **Dene.** Önce `heal_db_check` (terminal: `node tools/db.mjs --baglanti`): her kaynak `TAMAM` olmalı. Sonra: Kullanıcıdan bildiği bir tablo adı iste ve `heal_db_schema` aracını çağır
    (`source: <kaynak adı>`; terminal: `node tools/db.mjs --yapi --kaynak <ad> --tablo <TABLO>`).
    Kolon listesi geliyorsa kurulum tamamdır. Gelmiyorsa çıktıdaki sınıfa bak:
    - "kit senaryosu bulunamadı": 1. adımdaki dosyalar eksik ya da glue yolu `steps` paketini kapsamıyor.

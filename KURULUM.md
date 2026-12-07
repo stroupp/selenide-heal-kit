@@ -338,7 +338,7 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.6.2 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.2.vsix`). Eskisini kaldırmaya
+Eklentinin 0.6.3 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.3.vsix`). Eskisini kaldırmaya
 gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek").
 
 | Alan | Ne yazılır |
@@ -346,7 +346,25 @@ gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek").
 | BFF projesinin klasörü, BE projesinin klasörü | Kodun bilgisayardaki klasörü. Yoksa boş; kurallar o zaman yalnızca UI'dan çıkar. |
 | Veri kaynakları | Virgülle `ad=VERITABANI.SEMA`. Örnek: `musteri=TESTDB.CRM, kart=TESTDB.CARD`. Adı siz seçersiniz. |
 | İzinli test veritabanları | Testlerin dokunabileceği veritabanı adları. Kaynaklardaki veritabanları burada da olmalı. |
-| Veri gateway sınıfı | Boş bırakın; `/veri-kurulumu` doldurur. |
+| tnsnames.ora dosyası | Dosyanın tam yolu. Verilirse testler oradaki takma adlarla doğrudan bağlanır. |
+| Veritabanı kullanıcısı, Veritabanı şifresi | Test ortamı kullanıcısı. Şifre yalnızca `heal.env` içinde durur. |
+| Veri gateway sınıfı | tnsnames.ora ile bağlanıyorsanız boş. Projenin kendi SQL yardımcısı kullanılacaksa `/veri-kurulumu` doldurur. |
+
+### tnsnames.ora ile bağlanmak
+
+*tnsnames.ora dosyası* alanını doldurup kaydedince *Veri kaynakları* alanının altında bir satır
+belirir: kısa ad, **dosyadan okunan takma adların listesi**, şema ve **Kaynağı ekle** düğmesi. Düğme
+kaynağı `ad=TAKMA_AD.SEMA` olarak ekler ve takma adı izinli listeye yazar; sonra **Kaydet**.
+
+- Adı canlı ortama benzeyen takma adlar (LIVE, PROD, PRD, DRC, CANLI) listede gösterilmez.
+- Bağlantıyı `TestData` içindeki yerleşik sınıf kurar; yazılacak kod yoktur. Tek koşul: Oracle JDBC
+  sürücüsü (ojdbc) test projesinin bağımlılıklarında olmalı. Yoksa bağlantı testi bunu söyler.
+- Kaynağın şeması oturumun geçerli şeması yapılır; sorgularda tablo adını şemasız yazabilirsiniz.
+- Bir veritabanının ayrı kullanıcısı varsa `heal.env` içine elle: `HEAL_DB_USER_<TAKMA_AD>` ve
+  `HEAL_DB_PASSWORD_<TAKMA_AD>`.
+- Testleri IntelliJ'den koştuğunuzda da çalışır: sınıf, ortam değişkeni yoksa proje klasöründeki
+  `heal.env` dosyasını okur.
+- Kit'in araçları yine yalnızca tablo yapısını okur; satır okuyan tek şey sizin test kodunuzdur.
 
 Kaynak tanımlandıktan sonra Copilot'a yalnızca adını söylersiniz: "limitler sayfasına iş testi yaz,
 veriler **musteri** kaynağından". Copilot veritabanı ve şema adını tahmin etmez; ad tanımlı değilse durur.
@@ -368,8 +386,8 @@ projenin kendi test komutu ve gateway sınıfı üzerinden, hiçbir tabloya doku
           -> Veritabanı adını panelde "İzinli test veritabanları" alanına ekleyin.
 ```
 
-- Kit veritabanına kendisi bağlanmaz; bu yüzden deneme, veri katmanı kurulduktan (`/veri-kurulumu`)
-  sonra çalışır ve kısa bir test koşusu kadar sürer. Projenizin hook'u her senaryoda tarayıcı
+- Deneme, test projesinin içinden çalışır (sürücü ve bağlantı oradadır); kısa bir test koşusu kadar
+  sürer. tnsnames.ora ile bağlanıyorsanız `/veri-kurulumu` beklemeden çalışır. Projenizin hook'u her senaryoda tarayıcı
   açıyorsa burada da açılır.
 - "şemada görünen tablo: 0": bağlantı var ama şema adı yanlış ya da kullanıcının o şemayı görme
   yetkisi yok.
@@ -421,9 +439,16 @@ Bilmeniz gerekenler:
 
 ### Veri katmanı nasıl çalışır
 
-Bütün veritabanı erişimi `TestData` sınıfından geçer; o da projenin kendi SQL yardımcısını çağıran
-tek bir sınıfa (`TestData.Gateway` uygulaması) dayanır. Kit veritabanına kendisi bağlanmaz: sürücü,
-bağlantı bilgisi ve şifre kit'te yoktur, yetkiler bugünkü testlerinizle aynıdır.
+Bütün veritabanı erişimi `TestData` sınıfından geçer; o da tek bir bağlantı sınıfına
+(`TestData.Gateway`) dayanır. İki seçenek var:
+
+- **tnsnames.ora ile doğrudan** (`db.gatewayClass` boş): yerleşik sınıf, panelde verdiğiniz dosyadaki
+  takma adla ve test kullanıcısıyla JDBC bağlantısı açar.
+- **Projenin kendi SQL yardımcısı** (`db.gatewayClass` dolu): `/veri-kurulumu` yardımcınızı çağıran
+  küçük bir sınıf yazar; yetkiler bugünkü testlerinizle aynıdır.
+
+Kit'in Node araçları veritabanına hiçbir zaman kendisi bağlanmaz; bağlantı her zaman test projesinin
+içinden kurulur.
 
 | Metot | Ne yapar |
 |---|---|

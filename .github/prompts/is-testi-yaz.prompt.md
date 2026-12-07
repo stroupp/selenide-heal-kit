@@ -38,7 +38,9 @@ kapatacaksın; `TAMAM` olan adımı yeniden yapma, yalnızca "zaten hazır" de.
 ### 2. Veri katmanı (durum listesinde 1-4)
 
 1-4 arasında eksik varsa `/veri-kurulumu` komutundaki adımları **burada, şimdi** uygula (kullanıcıyı
-başka komuta gönderme): dosyalar, gateway sınıfı, izinli veritabanları. Sonra `heal_business_status`
+başka komuta gönderme): dosyalar, bağlantı (tnsnames.ora ile doğrudan ya da projenin SQL yardımcısına
+bağlanan gateway sınıfı), izinli veritabanları. Eksik olan şey panelde doldurulacak bir alansa
+(tnsnames.ora dosyası, kullanıcı, şifre) kullanıcıya hangi alan olduğunu söyle ve **bekle**. Sonra `heal_business_status`
 aracını yeniden çağır; 1-4 `TAMAM` olmadan devam etme.
 
 ### 3. Veri kaynakları (durum listesinde 5)

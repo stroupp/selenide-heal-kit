@@ -24,6 +24,9 @@ const ENV_FIELDS = [
   { key: 'HEAL_UI_ROOT', label: 'React projesinin klasörü', hint: 'UI projesinin kökü' },
   { key: 'HEAL_BFF_ROOT', label: 'BFF projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
   { key: 'HEAL_BE_ROOT', label: 'BE projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
+  { key: 'HEAL_TNS_FILE', label: 'tnsnames.ora dosyası', hint: 'Tam yol. Verilirse testler veritabanına buradaki takma adlarla doğrudan bağlanır ve aşağıda seçilebilir' },
+  { key: 'HEAL_DB_USER', label: 'Veritabanı kullanıcısı', hint: 'Test ortamı kullanıcısı (tnsnames.ora ile bağlanırken)' },
+  { key: 'HEAL_DB_PASSWORD', label: 'Veritabanı şifresi', secret: true, hint: 'Yalnızca heal.env içinde durur' },
   { key: 'HEAL_JAVA_HOME', label: 'Java 17 klasörü', hint: 'JAVA_HOME zaten 17 ise boş' },
   { key: 'HEAL_MVN', label: 'mvn.cmd yolu', hint: 'Maven PATH\'te ise ya da mvnw.cmd varsa boş' },
   { key: 'HEAL_MAVEN_SETTINGS', label: 'Kurumsal settings.xml', hint: '%USERPROFILE%\\.m2\\settings.xml yerindeyse boş' },
@@ -42,7 +45,7 @@ const CONFIG_FIELDS = [
   { key: 'snippetChars', label: 'LLM\'e giden parça (karakter)', hint: 'Varsayılan 4000', type: 'number' },
   { key: 'db.sources', label: 'Veri kaynakları', hint: 'Virgülle: ad=VERITABANI.SEMA. Örnek: musteri=TSTDB.CRM, kart=TSTDB.CARD. Copilot\'a kaynağın adını söylersiniz.', type: 'sources' },
   { key: 'db.allowedDatabases', label: 'İzinli test veritabanları', hint: 'Virgülle. Testler yalnızca bunlara dokunur; canlı ortam adı yazmayın', type: 'list' },
-  { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'TestData.Gateway uygulayan sınıfın tam adı. /veri-kurulumu doldurur', type: 'text' },
+  { key: 'db.gatewayClass', label: 'Veri gateway sınıfı', hint: 'tnsnames.ora ile bağlanıyorsanız boş. Projenin kendi SQL yardımcısı kullanılacaksa /veri-kurulumu doldurur', type: 'text' },
   { key: 'maskWords', label: 'Kayıtlarda gizlenecek kelimeler', hint: 'Virgülle: kurum adı, paket öneki', type: 'list' }
 ];
 
@@ -241,6 +244,40 @@ function parseSources(raw) {
     .map(match => ({ name: match[1], database: match[2], schema: match[3] }));
 }
 
+const LIVE_NAME = /LIVE|PROD|PRD|CANLI|DRC/i;
+
+/** Alias names of a tnsnames.ora file. Names that look like a live system are counted, not listed. */
+function tnsAliases(file) {
+  const result = { names: [], hidden: 0, error: undefined };
+  if (!file) return result;
+  let text;
+  try {
+    text = fs.readFileSync(file, 'latin1').replace(/#.*$/gm, '');
+  } catch {
+    result.error = 'dosya okunamadı';
+    return result;
+  }
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === '(') depth++;
+    else if (char === ')') {
+      depth--;
+      if (depth === 0) start = index + 1;
+    } else if (char === '=' && depth === 0) {
+      for (const name of text.slice(start, index).split(',').map(item => item.trim().split('.')[0].toUpperCase())) {
+        if (!/^[A-Z0-9_$#-]+$/.test(name) || result.names.includes(name)) continue;
+        if (LIVE_NAME.test(name)) result.hidden++;
+        else result.names.push(name);
+      }
+      start = index + 1;
+    }
+  }
+  result.names.sort();
+  return result;
+}
+
 function readState() {
   const root = kitRoot();
   if (!root) return { root: null, mcp: mcpState };
@@ -256,6 +293,7 @@ function readState() {
     root: path.basename(root),
     version: kitVersion(root) ?? '?',
     extensionVersion,
+    tns: tnsAliases(env.HEAL_TNS_FILE),
     update: availableUpdate(root)?.version.join('.'),
     mcp: mcpState,
     mcpJson,
@@ -461,6 +499,10 @@ function html() {
   .hint { grid-column: 2; opacity: .65; font-size: .85em; margin: -3px 0 4px; }
   input[type=text], input[type=password], input[type=number] { width: 100%; box-sizing: border-box; padding: 4px 6px; color: var(--vscode-input-foreground);
     background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font-family: var(--vscode-editor-font-family); }
+  .picker { grid-column: 2; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .picker input[type=text] { width: 170px; }
+  .picker button { margin: 0; }
+  select { padding: 4px 6px; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, transparent); }
   .secret { display: flex; gap: 8px; align-items: center; }
   .secret label { font-weight: 400; white-space: nowrap; }
   button { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; padding: 6px 12px; margin: 0 6px 6px 0; cursor: pointer; }
@@ -523,6 +565,57 @@ function html() {
     container.appendChild(hint);
   }
 
+  // A row under "Veri kaynakları": pick an alias read from tnsnames.ora, give it a name and a schema.
+  function sourcePicker(container) {
+    const row = document.createElement('div');
+    row.className = 'picker';
+    const tns = state.tns || { names: [], hidden: 0 };
+    if (tns.names.length === 0) {
+      row.textContent = tns.error ? 'tnsnames.ora: ' + tns.error
+        : 'Takma adları listeden seçmek için yukarıda "tnsnames.ora dosyası" alanını doldurup kaydedin.';
+      row.classList.add('hint');
+      container.appendChild(row);
+      return;
+    }
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.placeholder = 'kısa ad (örnek: crm)';
+    const alias = document.createElement('select');
+    for (const item of tns.names) {
+      const option = document.createElement('option');
+      option.textContent = item;
+      alias.appendChild(option);
+    }
+    const schema = document.createElement('input');
+    schema.type = 'text';
+    schema.placeholder = 'şema';
+    const add = document.createElement('button');
+    add.className = 'secondary';
+    add.textContent = 'Kaynağı ekle';
+    const note = document.createElement('span');
+    note.className = 'hint';
+    note.textContent = tns.names.length + ' takma ad' + (tns.hidden ? ' (canlı ortama benzeyen ' + tns.hidden + ' ad listelenmedi)' : '');
+    add.addEventListener('click', () => {
+      const short = name.value.trim();
+      const owner = schema.value.trim().toUpperCase();
+      if (!/^[\\w-]+$/.test(short) || !/^[\\w$#]+$/.test(owner)) {
+        note.textContent = 'Kısa ad ve şema gerekli (harf, rakam, _).';
+        return;
+      }
+      const sources = byId('config-db.sources');
+      const allowed = byId('config-db.allowedDatabases');
+      const kept = sources.value.split(',').map(item => item.trim()).filter(item => item && !item.toLowerCase().startsWith(short.toLowerCase() + '='));
+      sources.value = [...kept, short + '=' + alias.value + '.' + owner].join(', ');
+      const list = allowed.value.split(',').map(item => item.trim()).filter(Boolean);
+      if (!list.some(item => item.toUpperCase() === alias.value)) allowed.value = [...list, alias.value].join(', ');
+      name.value = '';
+      schema.value = '';
+      note.textContent = 'Eklendi. Kaydet\\'e basın, sonra "Veritabanı bağlantısını dene".';
+    });
+    row.append(name, alias, schema, add, note);
+    container.appendChild(row);
+  }
+
   function render() {
     byId('noRoot').hidden = Boolean(state.root);
     byId('main').hidden = !state.root;
@@ -545,7 +638,10 @@ function html() {
     });
     for (const [id, items, kind] of [['env', state.env, 'env'], ['config', state.config, 'config']]) {
       byId(id).innerHTML = '';
-      items.forEach(item => field(byId(id), item, kind));
+      items.forEach(item => {
+        field(byId(id), item, kind);
+        if (item.key === 'db.sources') sourcePicker(byId(id));
+      });
     }
     byId('actions').innerHTML = '';
     for (const action of state.actions) {
@@ -586,4 +682,4 @@ function html() {
 </body></html>`;
 }
 
-module.exports = { activate, deactivate, _test: { save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };
+module.exports = { activate, deactivate, _test: { tnsAliases, html, save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };

@@ -191,10 +191,14 @@ function status() {
   const layer = key => (process.env[key] ? (existsSync(process.env[key]) ? 'var' : 'klasör bulunamadı') : 'verilmedi');
   const ledger = existsSync(ledgerFile) ? read(ledgerFile).split(/\r?\n/).filter(Boolean).length : 0;
 
+  const direct = directConnection(named);
   const steps = [
     ['1', 'Veri sınıfı (TestData.java)', Boolean(testData), 'kit deposundan support/TestData.java kopyalanır'],
     ['2', 'Kit adımları (HealDbSteps.java, heal-db.feature)', Boolean(dbSteps && feature), 'kit deposundan steps/HealDbSteps.java ve features/heal-db.feature kopyalanır'],
-    ['3', 'Gateway sınıfı (db.gatewayClass)', Boolean(gatewayName && gatewayFile), gatewayName ? 'ayardaki sınıf test kaynaklarında yok' : '/veri-kurulumu yazar ve ayarı doldurur'],
+    gatewayName
+      ? ['3', 'Bağlantı: projenin gateway sınıfı (db.gatewayClass)', Boolean(gatewayFile), 'ayardaki sınıf test kaynaklarında yok']
+      : ['3', `Bağlantı: tnsnames.ora ile doğrudan${direct.problems.length ? '' : ' (dosya, kullanıcı, şifre, sürücü hazır)'}`, direct.problems.length === 0,
+        `${direct.problems.join('; ')}. Ya da projenin kendi SQL yardımcısı kullanılacaksa /veri-kurulumu`],
     ['4', `İzinli test veritabanları (${allowed.length})`, allowed.length > 0, 'panelde "İzinli test veritabanları" alanı'],
     ['5', `Veri kaynakları (${named.map(item => item.name).join(', ') || 'yok'})`, named.length > 0, 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA'],
     ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db_schema ile ihtiyaç duyulan tablolar okunur'],
@@ -210,6 +214,55 @@ function status() {
   const next = steps.find(step => !step[2] && step[0] !== '7');
   console.log(next ? `Sıradaki adım: ${next[0]}. ${next[1]}` : 'Hazır: senaryolar yazılabilir.');
   journal({ tool: 'db', action: 'durum', page, ready: steps.filter(step => step[2]).length, total: steps.length, next: next?.[0] });
+}
+
+/** Alias names (upper case, without domain) of a tnsnames.ora file; undefined when it cannot be read. */
+function tnsAliases(file) {
+  let text;
+  try {
+    text = readFileSync(file, 'latin1').replace(/#.*$/gm, '');
+  } catch {
+    return undefined;
+  }
+  const names = new Set();
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === '(') depth++;
+    else if (text[index] === ')') {
+      if (--depth === 0) start = index + 1;
+    } else if (text[index] === '=' && depth === 0) {
+      for (const name of text.slice(start, index).split(',')) names.add(name.trim().split('.')[0].toUpperCase());
+      start = index + 1;
+    }
+  }
+  return names;
+}
+
+/** What the built-in tnsnames.ora connection (TestData.TnsGateway) still needs. Values are never printed. */
+function directConnection(named) {
+  const problems = [];
+  const file = process.env.HEAL_TNS_FILE;
+  if (process.env.HEAL_DB_JDBC_URL) {
+    // a custom JDBC address replaces the tnsnames.ora lookup
+  } else if (!file) problems.push('panelde "tnsnames.ora dosyası" boş');
+  else {
+    const aliases = tnsAliases(file);
+    if (!aliases) problems.push('tnsnames.ora dosyası okunamadı (yolu kontrol edin)');
+    else {
+      const missing = named.filter(item => !aliases.has(String(item.database).toUpperCase())).map(item => item.name);
+      if (missing.length) problems.push(`şu kaynakların veritabanı adı tnsnames.ora içinde yok: ${missing.join(', ')}`);
+    }
+  }
+  const forAll = key => Boolean(process.env[key]) || (named.length > 0 && named.every(item => process.env[`${key}_${String(item.database).toUpperCase()}`]));
+  if (!forAll('HEAL_DB_USER')) problems.push('panelde "Veritabanı kullanıcısı" boş');
+  if (!forAll('HEAL_DB_PASSWORD')) problems.push('panelde "Veritabanı şifresi" boş');
+  const pom = path.join(testsRoot, 'pom.xml');
+  const driver = settings.db.dialect === 'h2' ? /<artifactId>h2</ : /ojdbc/i;
+  if (existsSync(pom) && !driver.test(readFileSync(pom, 'utf8'))) {
+    problems.push('pom.xml içinde Oracle JDBC sürücüsü (ojdbc) görünmüyor; üst pom\'dan gelmiyorsa test bağımlılığı olarak eklenmeli');
+  }
+  return { problems };
 }
 
 function walkAll(dir) {

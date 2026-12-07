@@ -45,6 +45,160 @@ public final class TestData {
         int update(String database, String schema, String sql);
     }
 
+    /**
+     * Built-in gateway: connects with JDBC, using an alias of the tnsnames.ora file named by
+     * HEAL_TNS_FILE and the user in HEAL_DB_USER / HEAL_DB_PASSWORD (heal.env or the environment).
+     * A database can have its own user: HEAL_DB_USER_&lt;ALIAS&gt; and HEAL_DB_PASSWORD_&lt;ALIAS&gt;.
+     * Used when "db.gatewayClass" is empty. The Oracle JDBC driver must be on the test classpath.
+     * The "database" of a source is the alias; unqualified table names resolve to its schema.
+     */
+    public static final class TnsGateway implements Gateway {
+        private final Map<String, java.sql.Connection> connections = new LinkedHashMap<>();
+
+        public TnsGateway() {
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> connections.values().forEach(connection -> {
+                try {
+                    connection.close();
+                } catch (java.sql.SQLException ignored) {
+                    // the JVM is going down anyway
+                }
+            })));
+        }
+
+        @Override
+        public List<Map<String, String>> query(String database, String schema, String sql) {
+            try (java.sql.Statement statement = connection(database, schema).createStatement();
+                 java.sql.ResultSet result = statement.executeQuery(sql)) {
+                java.sql.ResultSetMetaData meta = result.getMetaData();
+                List<Map<String, String>> rows = new ArrayList<>();
+                while (result.next()) {
+                    Map<String, String> row = new LinkedHashMap<>();
+                    for (int column = 1; column <= meta.getColumnCount(); column++) {
+                        row.put(meta.getColumnLabel(column).toUpperCase(Locale.ROOT), result.getString(column));
+                    }
+                    rows.add(row);
+                }
+                return rows;
+            } catch (java.sql.SQLException error) {
+                throw new IllegalStateException(describe(error), error);
+            }
+        }
+
+        @Override
+        public int update(String database, String schema, String sql) {
+            try (java.sql.Statement statement = connection(database, schema).createStatement()) {
+                return statement.executeUpdate(sql);
+            } catch (java.sql.SQLException error) {
+                throw new IllegalStateException(describe(error), error);
+            }
+        }
+
+        private synchronized java.sql.Connection connection(String database, String schema) throws java.sql.SQLException {
+            String alias = database.toUpperCase(Locale.ROOT);
+            java.sql.Connection connection = connections.get(alias);
+            if (connection == null || connection.isClosed()) {
+                String user = firstSet(machine("HEAL_DB_USER_" + alias), machine("HEAL_DB_USER"));
+                String password = firstSet(machine("HEAL_DB_PASSWORD_" + alias), machine("HEAL_DB_PASSWORD"));
+                if (user.isEmpty() || password.isEmpty()) {
+                    throw new IllegalStateException("veritabani kullanicisi ya da sifresi bos (heal.env: HEAL_DB_USER, HEAL_DB_PASSWORD)");
+                }
+                java.sql.DriverManager.setLoginTimeout(20);
+                connection = java.sql.DriverManager.getConnection(url(database), user, password);
+                connection.setAutoCommit(true);
+                connections.put(alias, connection);
+            }
+            if (schema != null && schema.matches("[A-Za-z0-9_$#]+")) {
+                boolean oracle = !"h2".equalsIgnoreCase(setting("dialect", "oracle"));
+                try (java.sql.Statement statement = connection.createStatement()) {
+                    statement.execute(oracle ? "ALTER SESSION SET CURRENT_SCHEMA = " + schema : "SET SCHEMA " + schema);
+                } catch (java.sql.SQLException ignored) {
+                    // the schema may not exist or not be visible; queries with qualified names still work
+                }
+            }
+            return connection;
+        }
+
+        /** JDBC address of an alias: HEAL_DB_JDBC_URL with {alias} when given, otherwise the tnsnames.ora entry. */
+        static String url(String database) {
+            String template = machine("HEAL_DB_JDBC_URL");
+            if (!template.isEmpty()) {
+                return template.replace("{alias}", database);
+            }
+            return "jdbc:oracle:thin:@" + descriptor(Path.of(machine("HEAL_TNS_FILE")), database);
+        }
+
+        /** The "(DESCRIPTION=...)" text of an alias in a tnsnames.ora file, without white space. */
+        static String descriptor(Path file, String alias) {
+            String text;
+            try {
+                text = Files.readString(file, StandardCharsets.ISO_8859_1).replaceAll("(?m)#.*$", "");
+            } catch (IOException error) {
+                throw new IllegalStateException("tnsnames.ora okunamadi (heal.env: HEAL_TNS_FILE)");
+            }
+            int depth = 0;
+            int nameStart = 0;
+            for (int index = 0; index < text.length(); index++) {
+                char current = text.charAt(index);
+                if (current == '(') {
+                    depth++;
+                } else if (current == ')') {
+                    depth--;
+                    if (depth == 0) {
+                        nameStart = index + 1;
+                    }
+                } else if (current == '=' && depth == 0) {
+                    boolean wanted = Arrays.stream(text.substring(nameStart, index).split(","))
+                        .map(String::trim).anyMatch(name -> name.equalsIgnoreCase(alias) || name.toUpperCase(Locale.ROOT).startsWith(alias.toUpperCase(Locale.ROOT) + "."));
+                    int open = text.indexOf('(', index);
+                    if (wanted && open >= 0) {
+                        int level = 0;
+                        for (int end = open; end < text.length(); end++) {
+                            if (text.charAt(end) == '(') {
+                                level++;
+                            } else if (text.charAt(end) == ')' && --level == 0) {
+                                return text.substring(open, end + 1).replaceAll("\\s+", "");
+                            }
+                        }
+                    }
+                }
+            }
+            throw new IllegalStateException("'" + alias + "' tnsnames.ora icinde yok");
+        }
+
+        private static String describe(java.sql.SQLException error) {
+            String message = String.valueOf(error.getMessage()).split("\\R", 2)[0];
+            return message.contains("No suitable driver")
+                ? "JDBC surucusu test classpath'inde yok (pom.xml: Oracle icin ojdbc bagimliligi)"
+                : message;
+        }
+
+        private static String firstSet(String first, String second) {
+            return first.isEmpty() ? second : first;
+        }
+    }
+
+    /** A machine setting: the environment first, then heal.env in the project folder. Empty when not set. */
+    static String machine(String key) {
+        String value = System.getenv(key);
+        if (value != null && !value.isBlank()) {
+            return value.trim();
+        }
+        try {
+            Path file = Path.of("heal.env");
+            if (Files.exists(file)) {
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    String clean = line.replace("﻿", "").trim();
+                    if (clean.startsWith(key + "=")) {
+                        return clean.substring(key.length() + 1).trim();
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // treated as not set
+        }
+        return "";
+    }
+
     /** Rows inserted by this class that are still in the database, one JSON line each. Never commit or share it. */
     static final Path LEDGER = Path.of("heal-db-defter.jsonl");
     private static final Path CONFIG = Path.of("heal.config.json");
@@ -271,7 +425,12 @@ public final class TestData {
         if (gateway == null) {
             String name = setting("gatewayClass", "");
             if (name.isEmpty()) {
-                throw new IllegalStateException("HEAL-DB db-hatasi: heal.config.json icinde db.gatewayClass bos");
+                // No project gateway: connect directly, with the aliases of the tnsnames.ora named in heal.env.
+                if (machine("HEAL_TNS_FILE").isEmpty() && machine("HEAL_DB_JDBC_URL").isEmpty()) {
+                    throw new IllegalStateException("HEAL-DB db-hatasi: baglanti tanimli degil (heal.env icinde HEAL_TNS_FILE ya da heal.config.json icinde db.gatewayClass)");
+                }
+                gateway = new TnsGateway();
+                return gateway;
             }
             try {
                 gateway = (Gateway) Class.forName(name).getDeclaredConstructor().newInstance();

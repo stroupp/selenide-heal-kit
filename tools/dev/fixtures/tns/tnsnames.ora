@@ -1,0 +1,18 @@
+# sample file for the kit's own checks; hosts are placeholders
+DEMO, DEMO.WORLD =
+  (DESCRIPTION=
+    (ADDRESS=(PROTOCOL=TCP)(HOST=db.example.test)(PORT=1521))
+    (CONNECT_DATA=(SERVER=dedicated)
+      (SERVICE_NAME=DEMO)
+    )
+  )
+
+SALESUAT=
+  (DESCRIPTION=
+    (ADDRESS_LIST=
+      (ADDRESS=(PROTOCOL=TCP)(HOST=uat.example.test)(PORT=1521))
+    )
+    (CONNECT_DATA=(SID=SALESUAT))
+  )
+
+DRC_SALESLIVE=(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=live.example.test)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=SALESLIVE)))
