@@ -172,7 +172,9 @@ public class FailureHooks {
         return "data-test-id";
     }
 
-    @After
+    // After hooks run from the highest order down (default 10000). This one must run before any
+    // project hook that closes the browser, or there is no page left to snapshot.
+    @After(order = 20000)
     public void afterScenario(Scenario scenario) throws Exception {
         boolean always = "always".equals(System.getProperty("heal.snapshot"));
         if ((!scenario.isFailed() && !always) || !WebDriverRunner.hasWebDriverStarted()) {
