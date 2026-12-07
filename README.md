@@ -66,6 +66,7 @@ Copilot için: `.github/copilot-instructions.md` (kurallar) ve `.github/prompts/
 | `node tools/obstacle.mjs --step <n> --kind <sınıf> --detail "..."` | `engeller.md` dosyasına elle kayıt ekler |
 | `node tools/rapor.mjs` | Günlükten fotoğrafı çekilebilir durum raporu üretir (`--engel E03`, `--not "..."`, `--loglar`, `--log R0012`) |
 | `node tools/rapor.mjs --bilesenler` | Karşılaşılan UI bileşenleri: prop'lar, DOM'daki hali, eylemler (KURULUM.md bölüm 11) |
+| `node tools/db.mjs --yapi ...` | İş testleri için tablo yapısı (satır okumaz), artık kayıt temizliği, veri tarifleri (KURULUM.md bölüm 12) |
 | `node tools/profil.mjs` | Test ve UI projesinin yapısını kod göstermeden sayılarla çıkarır |
 | `node tools/llm-test.mjs` | Yerel LLM'i uydurma üç onarma vakasıyla dener |
 | `heal.config.json` | Projeye özel ayarlar; kit'i uyarlamanın yolu (KURULUM.md bölüm 7) |

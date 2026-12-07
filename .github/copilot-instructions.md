@@ -61,6 +61,24 @@ yazarken de aynı kurala uy. Varsayılan:
 - Healing sırasında yalnızca locator satırı değişir; feature metni ve doğrulamalar değişmez.
 - UI projesinde test-id eklemek dışında hiçbir şeyi değiştirme.
 
+## İş testleri ve veritabanı
+
+Akış: `/is-kurallari-cikar` (kuralları koddan çıkar, kullanıcı onaylar) → `/is-testi-yaz`. Veri katmanı
+bir kez `/veri-kurulumu` ile kurulur.
+
+- Veritabanına yalnızca `TestData` üzerinden eriş (`find`, `findOne`, `insert`). Projenin SQL
+  yardımcısını step ya da Page Object içinden doğrudan çağırma.
+- Her `insert` kendi `DELETE ... WHERE ...` komutuyla verilir; temizliği kit'in hook'u yapar.
+  Mevcut kayıtları `UPDATE` ya da `DELETE` ile değiştirme.
+- **Satır verisi okuma ve yazdırma.** Sohbete, terminale, kayıtlara sorgu sonucu dökme; terminalden
+  SQL çalıştırma. Tablo yapısı için `heal_db_schema`, mevcut sorgular için `heal_data_recipes` kullan.
+- Sorguları `support/DataRecipes.java` içinde adlandırılmış metotlarda topla; step'lere SQL gömme.
+- Test verisi uydurma olmalı; gerçek müşteri adı, kimlik, hesap ya da kart numarası kullanma.
+- BFF ve BE projeleri yalnızca okunur; o projelerde hiçbir dosyayı değiştirme.
+- `heal-db-defter.jsonl` dosyasını açma ve paylaşma; içinde test satırlarının silme komutları var.
+- `dogrulama-hatasi` ile düşen bir iş senaryosunda beklentiyi kendiliğinden değiştirme; kuralı ve
+  gözlenen davranışı kullanıcıya göster.
+
 ## Kit'i uyarlama
 
 - Proje kit'in varsayımlarından farklıysa (test-id niteliği, klasörler, test komutu, etiket argümanı,

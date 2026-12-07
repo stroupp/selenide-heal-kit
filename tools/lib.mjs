@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.5.0';
+export const KIT_VERSION = '0.6.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +49,9 @@ export const DEFAULT_CONFIG = {
   skipComponents: '^(Fragment|Suspense|StrictMode|.*Provider|.*Context|.*Consumer|.*Router|Routes?|Switch|Redirect|Navigate|Outlet|ErrorBoundary|Row|Col|Column|Grid|Box|Flex|Stack|Space|Spacer|Divider|Container|Layout|Wrapper|Content|Icon|.*Icon|Trans|Helmet|Portal|Transition|Spin|Spinner|Loader|Loading|Skeleton)$',
   // Import shortcuts of the UI project that tsconfig.json does not declare: "@app/": "src/app/".
   importAliases: {},
+  // Test data for business scenarios (see TestData.java). gatewayClass: the class that reaches the
+  // database through the project's own SQL helper. allowedDatabases: the only databases tests may touch.
+  db: { gatewayClass: '', dialect: 'oracle', allowedDatabases: [] },
   // Ids inside a sub component of the page use the component's name as {page} ("component") or the page's ("page").
   subComponentSegment: 'component',
   // Folders, relative to the test project root.
@@ -90,7 +93,7 @@ export function config() {
       return cachedConfig;
     }
   }
-  cachedConfig = { ...DEFAULT_CONFIG, ...own, testIdTypes: { ...DEFAULT_CONFIG.testIdTypes, ...(own.testIdTypes ?? {}) } };
+  cachedConfig = { ...DEFAULT_CONFIG, ...own, testIdTypes: { ...DEFAULT_CONFIG.testIdTypes, ...(own.testIdTypes ?? {}) }, db: { ...DEFAULT_CONFIG.db, ...(own.db ?? {}) } };
   return cachedConfig;
 }
 

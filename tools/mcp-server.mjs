@@ -107,6 +107,28 @@ const TOOLS = [
     command: () => ['profil.mjs']
   },
   {
+    name: 'heal_db_schema',
+    description: 'Structure of database tables for writing business tests: column names, types, required columns, keys. Never returns rows. With no tables it shows what was read before. Reaches the database through the test project (TestData.Gateway), so it takes as long as one short test run. Only databases in db.allowedDatabases are accepted.',
+    properties: {
+      database: text('Database name as the project\'s SQL helper expects it.'),
+      schema: text('Schema (owner) of the tables.'),
+      tables: text('Comma separated table names, for example "CUSTOMER,CARD_LIMIT".')
+    },
+    command: input => ['db.mjs', '--yapi', ...(input.tables ? ['--db', input.database ?? '', '--sema', input.schema ?? '', '--tablo', input.tables] : [])]
+  },
+  {
+    name: 'heal_data_recipes',
+    description: 'Named test data methods that already exist in the test sources (methods using TestData.find, findOne or insert). Call this before writing a new query or insert.',
+    properties: {},
+    command: () => ['db.mjs', '--tarifler']
+  },
+  {
+    name: 'heal_db_leftovers',
+    description: 'Rows that tests inserted and did not remove (count per table, no values), from the ledger TestData keeps. With clean=true the remembered DELETE statements are run. Ask the user before cleaning.',
+    properties: { clean: { type: 'boolean', description: 'Remove the leftover rows. Default false: only count them.' } },
+    command: input => ['db.mjs', '--artik', ...(input.clean ? ['--temizle'] : [])]
+  },
+  {
     name: 'heal_note',
     description: 'Add a short note to the journal: a decision, something the user said about the environment, or a step that was done by hand. Notes appear in the status report. No source code, hosts or personal data.',
     properties: { text: text('The note, one or two sentences.') },

@@ -26,5 +26,11 @@
   "extraComponentKinds": {},
   "assertableClassPattern": "(error|success|confirm|result|message|alert|toast|summary)",
 
+  "db": {
+    "gatewayClass": "",
+    "dialect": "oracle",
+    "allowedDatabases": []
+  },
+
   "maskWords": []
 }

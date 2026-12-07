@@ -18,7 +18,12 @@ Test projesinin (Selenide + Cucumber, `pom.xml`'in olduğu klasör) köküne kop
 | `src/test/java/.../support/Shell.java` | projenin test paketine | Paket adını projeye göre değiştirin. |
 | `src/test/java/.../hooks/FailureHooks.java` | projenin test paketine | Paket adını değiştirin; Cucumber `glue` yolu bu paketi kapsamalı. |
 
-`.gitignore` dosyasına şu satırları ekleyin: `heal.env`, `target/`, `heal-gunluk.jsonl`, `heal-logs/`.
+`.gitignore` dosyasına şu satırları ekleyin: `heal.env`, `target/`, `heal-gunluk.jsonl`, `heal-logs/`,
+`heal-bilesenler.json`, `heal-db-defter.jsonl`, `heal-db-yapi.json`.
+
+İş testleri için (bölüm 12) ayrıca: `support/TestData.java`, `steps/HealDbSteps.java` ve
+`features/heal-db.feature`. `DemoGateway.java`, `DataDemoSteps.java` ve `data.feature` yalnızca deneme
+ortamına aittir; taşınmaz.
 
 `src/` altındaki React uygulaması, `package.json`, `index.html` ve `tools/dev/` yalnızca bu deneme
 ortamına aittir; bankaya taşınmaz.
@@ -127,7 +132,7 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
 `heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`.
+`heal_profile`, `heal_note`, `heal_db_schema`, `heal_data_recipes`, `heal_db_leftovers`.
 
 Araçlar görünmüyorsa:
 
@@ -218,6 +223,7 @@ kurulumun nasıl uyarlandığını anlar.
 | `idCoverage` | `all` | Hangi elemanlara id önerilir. `all`: sayfanın her dalındaki her etkileşimli eleman ve her bileşen (yalnızca yerleşim ve altyapı bileşenleri hariç). `interactive`: yalnızca testin tıkladığı, doldurduğu ya da doğruladığı elemanlar. |
 | `skipComponents` | `Row`, `Col`, `Provider`... | Hiç id almayacak bileşen adları (düzenli ifade; kütüphanenin ortak öneki çıkarıldıktan sonraki ad). Denetim çıktısındaki "Id önerilmeyen bileşenler" satırı neyin atlandığını gösterir. |
 | `importAliases` | boş | UI projesinin `tsconfig.json` dışında tanımlı import kısaltmaları: `{"@app/": "src/app/"}`. Denetim "Çözülemeyen yerel import" derse buraya eklenir. `tsconfig.json` içindeki `paths`, `@/` ve `src` altındaki yalın yollar kendiliğinden tanınır. |
+| `db` | boş | İş testlerinin veri katmanı (bölüm 12): `gatewayClass`, `dialect` (`oracle`), `allowedDatabases`. |
 | `javaTestRoot` | `src/test/java` | Test kaynakları başka klasördeyse (çok modüllü proje: `ui-tests/src/test/java`). |
 | `featureRoot` | `src/test/resources` | Feature dosyaları başka klasördeyse. |
 | `testCommand` | `.\\run-tests.cmd` | Testler başka komutla koşuyorsa (`mvn -q -B verify -Pui`, `gradlew test`). `HEAL_TEST_CMD` bunu makine bazında ezer. |
@@ -305,3 +311,67 @@ Her bileşen için bir sonuç satırı çıkar:
 Katalogda prop **değerleri**, dosya yolları ve kod yoktur; bileşen ve prop adları vardır. Özet raporun
 `BILESENLER` bölümü sorunlu bileşenleri adıyla listeler; ayrıntı sayfaları da `target/rapor.html`
 üzerinden fotoğraflanabilir.
+
+## 12. İş testleri: kurallar ve test verisi
+
+Smoke testleri çalıştıktan sonraki aşama. Üç komut var:
+
+| Komut | Ne yapar |
+|---|---|
+| `/veri-kurulumu` | Bir kez. Veri katmanını projenin mevcut SQL yardımcısına bağlar. |
+| `/is-kurallari-cikar <sayfa>` | UI, BFF ve BE kodunu okuyup kural tablosu çıkarır (`is-kurallari/<sayfa>.md`). Dosya değiştirmez; tabloyu siz onaylarsınız. |
+| `/is-testi-yaz <sayfa>` | Onaylanan kurallar için veriyi hazırlayan, ekranı süren ve sonucu doğrulayan senaryoları yazar, koşar. |
+
+BFF ve BE projelerini VS Code'da aynı çalışma alanına ekleyin (**File > Add Folder to Workspace**).
+Copilot onları yalnızca okur.
+
+### Veri katmanı nasıl çalışır
+
+Bütün veritabanı erişimi `TestData` sınıfından geçer; o da projenin kendi SQL yardımcısını çağıran
+tek bir sınıfa (`TestData.Gateway` uygulaması) dayanır. Kit veritabanına kendisi bağlanmaz: sürücü,
+bağlantı bilgisi ve şifre kit'te yoktur, yetkiler bugünkü testlerinizle aynıdır.
+
+| Metot | Ne yapar |
+|---|---|
+| `TestData.findOne(tarif, db, şema, sql)` | İlk satırı döndürür. Satır yoksa senaryo `veri-bulunamadi` ile düşer. |
+| `TestData.find(db, şema, sql)` | Satır listesi. Yalnızca `SELECT` çalıştırır. |
+| `TestData.insert(db, şema, insertSql, deleteSql)` | Satır ekler ve silme komutunu kaydeder. |
+
+Güvenceler:
+
+- **Yalnızca izinli veritabanları.** `db.allowedDatabases` listesinde olmayan bir veritabanı adı reddedilir.
+- **Eklenen her satır silinir.** Senaryo geçse de düşse de sonunda eklenenler ters sırayla silinir.
+- **Yarıda kalan koşu iz bırakır.** Silme komutu, ekleme çalışmadan önce `heal-db-defter.jsonl` dosyasına
+  yazılır. Koşu çökerse kayıt orada kalır.
+
+```
+node tools/db.mjs --artik             testlerden kalan kayıt sayısı (tablo başına; değer göstermez)
+node tools/db.mjs --artik --temizle   kalanları sil
+```
+
+### Copilot veritabanında ne görür
+
+Yalnızca tablo yapısını: kolon adları, tipler, zorunlu kolonlar, anahtarlar. Satır görmez.
+
+```
+node tools/db.mjs --yapi --db <veritabanı> --sema <şema> --tablo T1,T2
+node tools/db.mjs --yapi              şimdiye kadar okunanlar (heal-db-yapi.json)
+node tools/db.mjs --tarifler          test kaynaklarındaki adlandırılmış veri metotları
+```
+
+Yapı, test projesinin içinden okunur (kit'in `@heal-db-schema` senaryosu, projenin test komutuyla
+koşar); bu yüzden kısa bir test koşusu kadar sürer. Oracle'da `ALL_TAB_COLUMNS` ve `ALL_CONSTRAINTS`
+görünümleri sorgulanır; test kullanıcısının bunları okuma yetkisi olmalıdır.
+
+### Dışarı çıkmaması gerekenler
+
+- `heal-db-defter.jsonl`: silme komutlarını, yani test satırlarının anahtarlarını içerir. Git'e girmez;
+  fotoğrafını çekmeyin.
+- Koşu kayıtları (`heal-logs/`): projenin SQL yardımcısı sorguları ya da cevapları konsola yazıyorsa
+  bunlar kayda da girer. Kayıtlar temizlenir (adres, yol, uzun sayılar), ama sorgu sonucu yazdıran bir
+  yardımcınız varsa iş testlerinin kayıtlarını paylaşmadan önce okuyun.
+- `heal-db-yapi.json` ve `is-kurallari/`: tablo, kolon ve kural adlarını içerir; veri içermez ama
+  kuruma aittir.
+
+Yeni hata sınıfları: `veri-bulunamadi`, `db-hatasi`, `db-izin-yok`. Üçünde de onarma uygulanmaz;
+`engeller.md` dosyasına yazılır.

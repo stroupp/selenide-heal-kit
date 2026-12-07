@@ -55,6 +55,9 @@ for (const [kind, word] of Object.entries(settings.testIdTypes)) {
 // Failures that are not a missing locator. First match wins.
 const FAILURE_KINDS = [
   ...Object.entries(settings.extraFailureKinds).map(([name, pattern]) => [name, new RegExp(pattern)]),
+  ['veri-bulunamadi', /HEAL-DB veri-bulunamadi/],
+  ['db-izin-yok', /HEAL-DB izin-yok/],
+  ['db-hatasi', /HEAL-DB db-hatasi/],
   ['bagimlilik-indirilemedi', /Could not (resolve dependencies|transfer artifact|find artifact)|Non-resolvable/],
   ['derleme-hatasi', /COMPILATION ERROR|cannot find symbol/],
   ['uygulama-acilmiyor', /ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_TIMED_OUT|ERR_CERT_/],

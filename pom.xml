@@ -49,6 +49,13 @@
       <version>2.0.13</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- Testbed only: in-memory database behind DemoGateway. -->
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>2.2.224</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -73,6 +80,10 @@
             <selenide.savePageSource>false</selenide.savePageSource>
             <app.url>${app.url}</app.url>
             <ui.version>${ui.version}</ui.version>
+            <!-- Testbed only: the demo database. A real project sets these in heal.config.json (db section). -->
+            <heal.db.gatewayClass>com.example.microui.support.DemoGateway</heal.db.gatewayClass>
+            <heal.db.dialect>h2</heal.db.dialect>
+            <heal.db.allowedDatabases>DEMO</heal.db.allowedDatabases>
           </systemPropertyVariables>
         </configuration>
       </plugin>

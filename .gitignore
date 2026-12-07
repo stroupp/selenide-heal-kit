@@ -5,3 +5,5 @@ heal.env
 heal-gunluk.jsonl
 heal-logs/
 heal-bilesenler.json
+heal-db-defter.jsonl
+heal-db-yapi.json
