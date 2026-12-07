@@ -338,7 +338,8 @@ node tools/db.mjs --durum --sayfa <sayfa>   o sayfanın kural tablosu ve onayı 
 
 ### Panelde doldurulacaklar
 
-Eklentinin 0.6.1 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.1.vsix`; eskisinin üzerine kurulur).
+Eklentinin 0.6.2 sürümü gerekir (`vscode-extension/dist/heal-kit-0.6.2.vsix`). Eskisini kaldırmaya
+gerek yok; üzerine kurulur (aşağıda "Eklentiyi güncellemek").
 
 | Alan | Ne yazılır |
 |---|---|
@@ -352,7 +353,40 @@ veriler **musteri** kaynağından". Copilot veritabanı ve şema adını tahmin 
 
 ```
 node tools/db.mjs --kaynaklar               tanımlı kaynaklar
+node tools/db.mjs --baglanti                her kaynağa bağlanmayı dener
+node tools/db.mjs --baglanti --kaynak <ad>  yalnızca birini
 ```
+
+### Bağlantıyı denemek
+
+Panelde **Veritabanı bağlantısını dene** düğmesi (Copilot için `heal_db_check`). Her kaynak için
+projenin kendi test komutu ve gateway sınıfı üzerinden, hiçbir tabloya dokunmayan bir sorgu çalıştırır:
+
+```
+  [TAMAM] musteri: bağlandı, 131 ms, şemada görünen tablo: 42
+  [HATA]  kart: izin-yok: bu veritabani db.allowedDatabases listesinde degil
+          -> Veritabanı adını panelde "İzinli test veritabanları" alanına ekleyin.
+```
+
+- Kit veritabanına kendisi bağlanmaz; bu yüzden deneme, veri katmanı kurulduktan (`/veri-kurulumu`)
+  sonra çalışır ve kısa bir test koşusu kadar sürer. Projenizin hook'u her senaryoda tarayıcı
+  açıyorsa burada da açılır.
+- "şemada görünen tablo: 0": bağlantı var ama şema adı yanlış ya da kullanıcının o şemayı görme
+  yetkisi yok.
+- "kit senaryosu bulunamadı": `heal-db.feature` ve `HealDbSteps.java` eski; kit'ten yeniden kopyalayın.
+
+### Eklentiyi güncellemek
+
+Kaldırıp yeniden kurmaya gerek yok. Yeni `.vsix` eskisinin üzerine kurulur; ayarlarınız `heal.env`
+ve `heal.config.json` dosyalarında durduğu için kaybolmaz. Üç yoldan biri:
+
+- **Panelden (0.6.2 ve sonrası):** **Eklentiyi güncelle** düğmesi. Kit klasöründe
+  (`vscode-extension/dist/`) daha yeni bir `.vsix` varsa onu kurar, yoksa dosyayı sorar. Panelin üst
+  satırı kurulu eklenti sürümünü ve varsa yeni sürümü gösterir.
+- **VS Code'dan:** Extensions görünümü > `...` > **Install from VSIX...**
+- **Komut satırından:** `code --install-extension heal-kit-<sürüm>.vsix --force`
+
+Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
 
 ### Kurallar üç katmandan nasıl çıkar
 

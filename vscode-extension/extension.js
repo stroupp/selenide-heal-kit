@@ -52,6 +52,8 @@ const ACTIONS = {
   profile: { label: 'Proje profili', script: 'profil.mjs', args: [] },
   run: { label: 'Testleri koş (onarmadan)', script: 'heal.mjs', args: [] },
   business: { label: 'İş testi durumu', script: 'db.mjs', args: ['--durum'] },
+  dbCheck: { label: 'Veritabanı bağlantısını dene', script: 'db.mjs', args: ['--baglanti'] },
+  update: { label: 'Eklentiyi güncelle', update: true },
   report: { label: 'Durum raporu', script: 'rapor.mjs', args: [] },
   components: { label: 'Bileşenler', script: 'rapor.mjs', args: ['--bilesenler'] },
   logs: { label: 'Kayıt listesi', script: 'rapor.mjs', args: ['--loglar'] },
@@ -88,7 +90,10 @@ function activate(context) {
     if (event.affectsConfiguration('healKit')) refresh();
   }));
 
+  extensionVersion = context.extension?.packageJSON?.version ?? '?';
+
   // ---- commands ----
+  context.subscriptions.push(vscode.commands.registerCommand('healKit.update', () => updateExtension()));
   context.subscriptions.push(vscode.commands.registerCommand('healKit.openPanel', () => openPanel(context)));
   for (const [command, action] of [['healKit.doctor', 'doctor'], ['healKit.llmTest', 'llmTest'], ['healKit.report', 'report']]) {
     context.subscriptions.push(vscode.commands.registerCommand(command, () => {
@@ -250,6 +255,8 @@ function readState() {
   return {
     root: path.basename(root),
     version: kitVersion(root) ?? '?',
+    extensionVersion,
+    update: availableUpdate(root)?.version.join('.'),
     mcp: mcpState,
     mcpJson,
     env: ENV_FIELDS.map(field => ({ ...field, value: field.secret ? '' : env[field.key] ?? '', stored: Boolean(env[field.key]) })),
@@ -320,10 +327,61 @@ function recordEvent(status, detail) {
     { cwd: root }, error => { if (error) output.appendLine(`olay yazılamadı: ${error.message}`); });
 }
 
+let extensionVersion = '?';
+
+function versionOf(file) {
+  return /heal-kit-(\d+)\.(\d+)\.(\d+)\.vsix$/i.exec(file)?.slice(1).map(Number);
+}
+
+function newer(a, b) {
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return false;
+}
+
+/** The newest heal-kit-*.vsix in the kit folder, when it is newer than what is installed. */
+function availableUpdate(root) {
+  const installed = extensionVersion.split('.').map(Number);
+  let best;
+  for (const dir of [path.join(root, 'vscode-extension', 'dist'), root]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) {
+      const version = versionOf(name);
+      if (version && newer(version, best?.version ?? installed)) best = { file: path.join(dir, name), version };
+    }
+  }
+  return best;
+}
+
+/** Installs a newer VSIX over this one; no uninstall needed. Asks for the file when the kit folder has none. */
+async function updateExtension() {
+  const root = kitRoot();
+  let file = root ? availableUpdate(root)?.file : undefined;
+  if (!file) {
+    const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, filters: { 'VS Code eklentisi': ['vsix'] }, openLabel: 'Yeni heal-kit .vsix dosyasını seç' });
+    if (!picked || picked.length === 0) return;
+    file = picked[0].fsPath;
+  }
+  const name = path.basename(file);
+  post({ type: 'output', text: `\nKurulu eklenti: ${extensionVersion}. Kuruluyor: ${name}\n` });
+  try {
+    await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
+  } catch (error) {
+    post({ type: 'output', text: `Kurulamadı: ${error.message}\nElle: Extensions görünümü > ... > Install from VSIX... (eskisini kaldırmaya gerek yok)\n` });
+    return;
+  }
+  post({ type: 'output', text: 'Kuruldu. Etkin olması için pencere yeniden yüklenmeli (ayarlarınız heal.env ve heal.config.json içinde durur, kaybolmaz).\n' });
+  const answer = await vscode.window.showInformationMessage(`${name} kuruldu. Etkin olması için pencereyi yeniden yükleyin.`, 'Yeniden yükle');
+  if (answer) vscode.commands.executeCommand('workbench.action.reloadWindow');
+}
+
 let running;
 function runAction(id) {
   const root = kitRoot();
   const action = ACTIONS[id];
+  if (action?.update) {
+    updateExtension();
+    return;
+  }
   if (!root || !action) return;
   if (running) {
     post({ type: 'output', text: '\n(önceki işlem sürüyor, bitmesini bekleyin)\n' });
@@ -474,7 +532,8 @@ function html() {
     }
     byId('meta').innerHTML = '';
     const lines = [
-      'Proje: ' + state.root + '  ·  kit ' + state.version,
+      'Proje: ' + state.root + '  ·  kit ' + state.version + '  ·  eklenti ' + state.extensionVersion
+        + (state.update ? '  ·  YENİ SÜRÜM VAR: ' + state.update + ' ("Eklentiyi güncelle" düğmesine basın)' : ''),
       'Copilot MCP: ' + state.mcp + (state.mcpJson && state.mcp.startsWith('kayıtlı') ? '  (.vscode/mcp.json da aynı sunucuyu tanımlıyor; ikisinden biri yeter)' : '')
     ];
     if (state.configError) lines.push('heal.config.json okunamadı: ' + state.configError);
@@ -527,4 +586,4 @@ function html() {
 </body></html>`;
 }
 
-module.exports = { activate, deactivate, _test: { save, readState, readEnv, mcpDefinitions } };
+module.exports = { activate, deactivate, _test: { save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };

@@ -130,6 +130,12 @@ const TOOLS = [
     command: () => ['db.mjs', '--kaynaklar']
   },
   {
+    name: 'heal_db_check',
+    description: 'Tests the database connection of the named data sources (or one) through the project\'s own test command and gateway: answers or not, response time, number of tables visible in the schema. Touches no table. Run it after sources are defined and whenever a database error is unclear.',
+    properties: { source: text('Name of one data source. Leave out to check all.') },
+    command: input => ['db.mjs', '--baglanti', ...(input.source ? ['--kaynak', input.source] : [])]
+  },
+  {
     name: 'heal_layer_map',
     description: 'For business rules: follows a page\'s service calls from the UI code to the BFF endpoint and on to the BE endpoint, and lists for each endpoint where validations, permission checks, thrown errors and SQL are (file and line). Pattern based; what it cannot match it says so and you search by hand.',
     properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".') },

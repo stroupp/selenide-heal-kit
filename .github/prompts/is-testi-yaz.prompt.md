@@ -50,6 +50,9 @@ aracını yeniden çağır; 1-4 `TAMAM` olmadan devam etme.
   veritabanı *İzinli test veritabanları* alanında da olmalı."
 - Kaynak varsa bu sayfa için hangilerinin kullanılacağını kullanıcıya sor (tek kaynak varsa onu kullan).
 - "UYARI: veritabanı izinli listede değil" görürsen kullanıcıya bildir; kendin ekleme.
+- Kullanılacak kaynaklar belli olunca `heal_db_check` aracını çağır (terminal:
+  `node tools/db.mjs --baglanti`). `HATA` veren kaynak varsa çıktıyı kullanıcıya göster ve **dur**;
+  bağlantı kurulmadan sonraki adımlara geçme. "şemada görünen tablo: 0" uyarısında şema adını sor.
 
 ### 4. Kurallar (durum listesinde 7-8)
 

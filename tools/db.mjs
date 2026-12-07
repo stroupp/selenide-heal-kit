@@ -9,6 +9,9 @@
 //       The same, with a named source from heal.config.json (db.sources) instead of database and schema.
 //   node tools/db.mjs --yapi                     what is cached so far
 //   node tools/db.mjs --kaynaklar                the named sources
+//   node tools/db.mjs --baglanti [--kaynak <name>]
+//       Connection check: for each named source runs a query that touches no table (@heal-db-check)
+//       and says whether it answered, how fast, and how many tables the schema shows.
 //   node tools/db.mjs --durum [--sayfa <page>]   what is ready for business tests and what is missing
 //   node tools/db.mjs --artik                    rows inserted by tests and not removed (count per table)
 //   node tools/db.mjs --artik --temizle          remove them (runs @heal-db-cleanup)
@@ -27,7 +30,8 @@ const cacheFile = path.join(testsRoot, 'heal-db-yapi.json');
 const ledgerFile = path.join(testsRoot, 'heal-db-defter.jsonl');
 const NAME = /^[A-Za-z0-9_$#]+$/;
 
-if (options.durum) status();
+if (options.baglanti) connections();
+else if (options.durum) status();
 else if (options.kaynaklar) sources();
 else if (options.tarifler) recipes();
 else if (options.artik) leftovers();
@@ -105,6 +109,52 @@ function print(tables) {
       console.log(`  ${column.name.padEnd(30)} ${`${column.type}${length}`.padEnd(22)} ${column.nullable ? 'boş olabilir' : 'ZORUNLU'}${key}${reference}${unique}`);
     }
   }
+}
+
+/** Tries every named source (or one) through the project's own test command and gateway. */
+function connections() {
+  const all = settings.db.sources ?? [];
+  const wanted = typeof options.kaynak === 'string' ? all.filter(item => item.name.toLowerCase() === options.kaynak.toLowerCase()) : all;
+  if (wanted.length === 0) {
+    console.error(all.length === 0
+      ? 'Denenecek veri kaynağı yok. Panelde "Veri kaynakları" alanına ad=VERITABANI.SEMA biçiminde ekleyip kaydedin.'
+      : `"${options.kaynak}" adlı veri kaynağı yok. Tanımlı kaynaklar: ${all.map(item => item.name).join(', ')}`);
+    process.exit(2);
+  }
+  if (!wanted.every(item => /^[\w-]+$/.test(item.name) && NAME.test(item.database) && NAME.test(item.schema))) {
+    console.error('Kaynak adları ve veritabanı/şema adları yalnızca harf, rakam, _ içermeli.');
+    process.exit(2);
+  }
+  console.log(`VERİTABANI BAĞLANTISI (${wanted.length} kaynak; projenin test komutu ve gateway sınıfı üzerinden, tabloya dokunmadan)`);
+  const run = runScenario('@heal-db-check', [`"-Dheal.db.check=${wanted.map(item => `${item.name}=${item.database}.${item.schema}`).join(',')}"`]);
+  const results = new Map([...run.output.matchAll(/HEAL-DB baglanti ([\w-]+): (tamam|hata) ([^\r\n]*)/g)].map(match => [match[1].toLowerCase(), { ok: match[2] === 'tamam', detail: match[3] }]));
+  if (results.size === 0) {
+    console.error(`Bağlantı denenemedi: ${failureOf(run.output)}`);
+    journal({ tool: 'db', action: 'baglanti', status: 'not-run', sources: wanted.length });
+    process.exit(1);
+  }
+  let failed = 0;
+  for (const item of wanted) {
+    const result = results.get(item.name.toLowerCase());
+    if (!result) {
+      failed++;
+      console.log(`  [HATA]  ${item.name}: sonuç gelmedi`);
+    } else if (result.ok) {
+      const [, millis, tables] = /(\d+) ms, tablo (\S+)/.exec(result.detail) ?? [];
+      const note = tables === '0' ? '  (UYARI: şemada görünen tablo yok; şema adı yanlış ya da görme yetkisi yok)'
+        : tables === '?' ? '  (tablo sayısı okunamadı: sözlük görünümlerini okuma yetkisi olmayabilir)' : '';
+      console.log(`  [TAMAM] ${item.name}: bağlandı, ${millis} ms, şemada görünen tablo: ${tables}${note}`);
+    } else {
+      failed++;
+      console.log(`  [HATA]  ${item.name}: ${result.detail}`);
+      console.log(`          -> ${/^izin-yok/.test(result.detail) ? 'Veritabanı adını panelde "İzinli test veritabanları" alanına ekleyin.'
+        : /gatewayClass|gateway sinifi/.test(result.detail) ? 'Veri katmanı kurulmamış: Copilot\'a /veri-kurulumu yazın.'
+        : 'Veritabanı adı gateway\'in beklediği adla aynı mı, VPN ve test ortamı açık mı, mevcut testleriniz aynı veritabanına ulaşabiliyor mu kontrol edin.'}`);
+    }
+  }
+  console.log(failed === 0 ? 'Bütün kaynaklara bağlanıldı.' : `${failed} kaynağa bağlanılamadı.`);
+  journal({ tool: 'db', action: 'baglanti', status: failed === 0 ? 'ok' : 'failed', sources: wanted.length, failed });
+  if (failed > 0) process.exit(1);
 }
 
 function sources() {

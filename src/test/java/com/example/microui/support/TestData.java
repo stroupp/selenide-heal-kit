@@ -229,6 +229,42 @@ public final class TestData {
         Files.writeString(out, json.toString(), StandardCharsets.UTF_8);
     }
 
+    /**
+     * Connection check for the kit's tools. Targets: "name=DATABASE.SCHEMA, ...". For each one runs a
+     * query that touches no table, then counts the tables visible in the schema, and prints one line.
+     * It never throws, so every target is tried.
+     */
+    public static void checkConnections(String targets) {
+        boolean oracle = !"h2".equalsIgnoreCase(setting("dialect", "oracle"));
+        Matcher target = Pattern.compile("([\\w-]+)\\s*=\\s*([\\w$#]+)\\.([\\w$#]+)").matcher(targets);
+        while (target.find()) {
+            String name = target.group(1);
+            String database = target.group(2);
+            String schema = target.group(3);
+            long started = System.currentTimeMillis();
+            try {
+                allow(database);
+                gateway().query(database, schema, oracle ? "SELECT 1 AS OK FROM DUAL" : "SELECT 1 AS OK");
+                long millis = System.currentTimeMillis() - started;
+                String visible;
+                try {
+                    String owner = schema.toUpperCase(Locale.ROOT);
+                    List<Map<String, String>> rows = gateway().query(database, schema, oracle
+                        ? "SELECT COUNT(*) AS N FROM all_tables WHERE owner = '" + owner + "'"
+                        : "SELECT COUNT(*) AS N FROM information_schema.tables WHERE table_schema = '" + owner + "'");
+                    visible = rows.isEmpty() ? "?" : String.valueOf(upperKeys(rows.get(0)).get("N"));
+                } catch (RuntimeException error) {
+                    visible = "?";
+                }
+                System.out.println("HEAL-DB baglanti " + name + ": tamam " + millis + " ms, tablo " + visible);
+            } catch (RuntimeException error) {
+                String message = String.valueOf(error.getMessage());
+                System.out.println("HEAL-DB baglanti " + name + ": hata "
+                    + (message.startsWith("HEAL-DB ") ? message.substring(8) : "db-hatasi: " + firstLine(error)));
+            }
+        }
+    }
+
     // ---------- internals ----------
 
     private static Gateway gateway() {

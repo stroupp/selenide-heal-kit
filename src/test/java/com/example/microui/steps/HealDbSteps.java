@@ -27,6 +27,11 @@ public class HealDbSteps {
         TestData.writeStructure(System.getProperty("heal.db.database", ""), System.getProperty("heal.db.schema", ""), Arrays.asList(tables.split(",")));
     }
 
+    @Given("the kit checks the database connections")
+    public void theKitChecksTheDatabaseConnections() {
+        TestData.checkConnections(System.getProperty("heal.db.check", ""));
+    }
+
     @Given("the kit removes leftover test rows")
     public void theKitRemovesLeftoverTestRows() {
         if (Boolean.getBoolean("heal.db.clean")) {
