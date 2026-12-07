@@ -404,7 +404,7 @@ hiçbir tabloya dokunmayan bir sorgu çalıştırır; birkaç saniye sürer, tes
 - "şemada görünen tablo: 0": bağlantı var ama şema adı yanlış ya da kullanıcının o şemayı görme
   yetkisi yok.
 - "JDBC sürücüsü (.jar) bulunamadı": ojdbc dosyasının yolunu panele yazın. Dosya çoğunlukla
-  `.m2epository\com\oracle` altında ya da veritabanı istemcinizin klasöründedir.
+  `.m2\repository\com\oracle` altında ya da veritabanı istemcinizin klasöründedir.
 - `ORA-01017`: kullanıcı ya da şifre. `ORA-12154`, `ORA-12514`: takma ad ya da servis adı.
   `ORA-12170`, `ORA-12541`: ağ ya da VPN.
 
