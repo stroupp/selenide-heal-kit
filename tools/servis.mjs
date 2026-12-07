@@ -30,7 +30,58 @@ const { options } = parseArgs();
 const store = path.join(os.tmpdir(), `heal-kit-${createHash('sha1').update(testsRoot).digest('hex').slice(0, 10)}`);
 const rawFile = path.join(store, 'servis-cagrilari.jsonl');
 
-const IDENTITY = /(name|ad[ıi]?$|adi$|soyad|surname|title|unvan|[uü]nvan|adres|address|mail|phone|tel(efon)?|gsm|iban|hesap|account|kart|card|pan$|tckn|^tc|vkn|kimlik|identity|ssn|passport|cif|client|customer|musteri|m[uü][sş]teri|user|kullan[ıi]c[ıi]|sicil|token|password|sifre|[sş]ifre|secret|birth|do[gğ]um|text|message|mesaj|desc|a[cç][ıi]klama|note|not$|comment|url|link|path|file)/i;
+// Personal data: what reaches or identifies a person outside the bank's own numbering. Customer, user
+// and account numbers are internal keys and stay visible.
+const PERSONAL = /(mail|e-?posta|phone|telefon|gsm|mobile|^cep|cepno|ceptel|fax|faks|iban|adres|address|tckn|^tc(no|kimlik)|kimlik|identity|nationalid|ssn|passport|pasaport|birth|do[gğ]um|password|parola|sifre|[sş]ifre|token|secret|kart(no|numara)|card(no|number)|^pan$|cvv|soyad|surname|isim)/i;
+const PERSON_NAME = /^(first|last|full|middle|given|family|holder|owner|person|contact|customer|client|user|m[uü][sş]teri|kullan[ıi]c[ıi]|ki[sş]i|sahip)?_?(name|ad[ıi]?)$/i;
+const PERSON_PARENT = /(customer|client|user|person|owner|holder|contact|m[uü][sş]teri|kullan[ıi]c[ıi]|ki[sş]i|sahip)/i;
+const NOT_PERSONAL_END = /(type|tip|tipi|kod|kodu|code|status|durum|flag|currency|segment|count|adet)$/i;
+const EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/gi;
+const IBAN = /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b/g;
+const PHONE = /(?<![\p{L}\p{N}])(?:(?:\+90|0090|0)[ -]?\(?5\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}|\+\d{10,14}|5\d{2}[ -]\d{3}[ -]\d{2}[ -]?\d{2})(?![\p{L}\p{N}])/gu;
+const DIGIT_RUN = /(?<![\p{L}\p{N}])\d(?:[ -]?\d){10,18}(?![\p{L}\p{N}])/gu;
+
+function luhn(digits) {
+  let sum = 0;
+  for (let index = 0; index < digits.length; index++) {
+    let digit = Number(digits[digits.length - 1 - index]);
+    if (index % 2 === 1) digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    sum += digit;
+  }
+  return sum % 10 === 0;
+}
+
+/** Turkish national id: 11 digits with two check digits. */
+function nationalId(digits) {
+  if (!/^[1-9]\d{10}$/.test(digits)) return false;
+  const d = [...digits].map(Number);
+  const odd = d[0] + d[2] + d[4] + d[6] + d[8];
+  const even = d[1] + d[3] + d[5] + d[7];
+  return (((odd * 7 - even) % 10) + 10) % 10 === d[9] && (odd + even + d[9]) % 10 === d[10];
+}
+
+/** A card number or a national id, told by its check digits and not by its length alone. */
+function checkedNumber(run) {
+  const digits = run.replace(/[ -]/g, '');
+  return ((digits.length === 15 || digits.length === 16) && luhn(digits)) || nationalId(digits);
+}
+
+/** Replaces personal values inside a text; `keep` holds values that must stay. Returns the text and how many were cut. */
+function cutPersonal(text, keep = new Set()) {
+  let cut = 0;
+  const replace = (pattern, test) => {
+    text = text.replace(pattern, found => {
+      if (keep.has(found) || (test && !test(found))) return found;
+      cut++;
+      return '«gizli»';
+    });
+  };
+  replace(EMAIL);
+  replace(IBAN, found => found.replace(/\D/g, '').length >= 10);
+  replace(PHONE);
+  replace(DIGIT_RUN, checkedNumber);
+  return { text, cut };
+}
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 if (options.kaydet) record();
@@ -103,9 +154,14 @@ function isHidden(pathText, values) {
   const listed = list => (list ?? []).some(item => item.toLowerCase() === name.toLowerCase());
   if (listed(settings.service.showFields)) return false;
   if (listed(settings.service.hideFields)) return true;
-  if (IDENTITY.test(name) && !/(type|tip|kod|code|status|durum|flag|currency|segment)$/i.test(name)) return true;
-  // Long digit runs are numbers of people, accounts or cards whatever the field is called.
-  return values.some(value => /\d{7,}/.test(String(value)));
+  if (!NOT_PERSONAL_END.test(name)) {
+    if (PERSONAL.test(name)) return true;
+    // "name" alone is a person only under a person: customer.name is, accounts[].name and branchName are not.
+    const parent = pathText.replace(/\[\]/g, '').split('.').slice(-2, -1)[0] ?? '';
+    if (PERSON_NAME.test(name) && (!/^(name|ad[ıi]?)$/i.test(name) || PERSON_PARENT.test(parent))) return true;
+  }
+  // Whatever the field is called: a value that is an e-mail, a phone, an IBAN, a card number or a national id.
+  return values.some(value => cutPersonal(String(value)).cut > 0);
 }
 
 function profile(calls) {
@@ -175,8 +231,8 @@ function describe(at, field) {
     const sorted = distinct.map(String).sort();
     out.text = shapeOnly ? `${distinct.length} farklı değer` : `${sorted[0]} .. ${sorted.at(-1)}`;
   } else {
-    // A code: short, no sentence, and few different values compared with how often the field occurs.
-    const codeLike = distinct.every(value => String(value).length <= 24 && String(value).split(' ').length <= 2)
+    // A code or a fixed label: short, and few different values compared with how often the field occurs.
+    const codeLike = distinct.every(value => String(value).length <= 60)
       && (distinct.length <= 12 || distinct.length <= field.values.length * 0.3);
     if (codeLike) out.text = `kod: ${distinct.sort().join(', ')}`;
     else {
@@ -192,7 +248,7 @@ function print(endpoints) {
     console.log('Kayıtta servis çağrısı yok (ya da --uc ile verilen adres parçası hiçbirine uymuyor).');
     return;
   }
-  console.log(`SERVİS PROFİLİ (seviye: ${settings.service.values === 'shape' ? 'yalnızca şekil' : 'maskeli'}; kimlik niteliğindeki alanlar gizlidir)`);
+  console.log(`SERVİS PROFİLİ (seviye: ${settings.service.values === 'shape' ? 'yalnızca şekil' : 'maskeli'}; kişisel veri alanları gizlidir: ad, telefon, e-posta, IBAN, adres, kimlik ve kart no)`);
   for (const endpoint of endpoints) {
     console.log(`\n${endpoint.key}   (${endpoint.count} çağrı, durum ${endpoint.statuses.join(', ')}${endpoint.noBody ? `, ${endpoint.noBody} cevap JSON değil` : ''})`);
     const width = Math.min(44, Math.max(...endpoint.fields.map(field => field.path.length), 4));
@@ -219,7 +275,11 @@ function secretsOf(calls) {
     const visit = (value, at) => {
       if (Array.isArray(value)) value.forEach(item => visit(item, `${at}[]`));
       else if (value && typeof value === 'object') for (const [name, child] of Object.entries(value)) visit(child, at ? `${at}.${name}` : name);
-      else if (value !== null && typeof value !== 'boolean') (hidden.has(at) ? secrets : visible).add(String(value));
+      else if (value !== null && typeof value !== 'boolean') {
+        (hidden.has(at) ? secrets : visible).add(String(value));
+        // The model may use one part of a hidden value: only the first name, only the street.
+        if (hidden.has(at) && typeof value === 'string') for (const word of value.split(/[\s,;]+/)) if (/^\p{L}{3,}$/u.test(word)) secrets.add(word);
+      }
     };
     if (call.json !== undefined) visit(call.json, '');
   }
@@ -240,13 +300,9 @@ function filterAnswer(text, { secrets, visible }) {
     if (next !== out) cut++;
     out = next;
   }
-  // Long digit runs are cut whatever field they came from, unless a visible field carries exactly that value.
-  out = out.replace(/\d{7,}/g, run => {
-    if (visible.has(run)) return run;
-    cut++;
-    return '«gizli»';
-  });
-  return { text: out, cut };
+  // Whatever field it came from: e-mails, phones, IBANs, card numbers and national ids, unless a visible field carries that value.
+  const personal = cutPersonal(out, visible);
+  return { text: personal.text, cut: cut + personal.cut };
 }
 
 async function ask(question) {
@@ -284,7 +340,7 @@ async function ask(question) {
       role: 'system',
       content: 'Bir test mühendisine yardım ediyorsun. Sana bir sayfanın çağırdığı servislerin JSON cevapları verilecek. '
         + 'Soruyu yalnızca bu veriye dayanarak, Türkçe ve kısa cevapla. Alanlara adlarıyla, kodlara değerleriyle değin; sayıları ve '
-        + 'kaç kayıtta görüldüğünü söyle. Tip, kod, durum, bayrak gibi kişisel olmayan değerleri geldiği gibi yaz (tip 301 geldiyse "301" de, yuvarlama ya da açıklamayla değiştirme). Kişi adı, müşteri/hesap/kart numarası, IBAN, telefon, e-posta, adres gibi değerleri ASLA yazma; '
+        + 'kaç kayıtta görüldüğünü söyle. Tip, kod, durum, bayrak gibi kişisel olmayan değerleri geldiği gibi yaz (tip 301 geldiyse "301" de, yuvarlama ya da açıklamayla değiştirme). Müşteri no, kullanıcı no, hesap no gibi iç numaralar da kişisel veri değildir, gerekirse yaz. Kişi adı, telefon, e-posta, IBAN, adres, kimlik no, kart no ve doğum tarihi gibi değerleri ASLA yazma; '
         + 'gerekirse "1. kayıt", "bloke olan kayıt" gibi anlat. Veride olmayan bir şeyi tahmin etme; emin değilsen "veriden anlaşılmıyor" de.'
     },
     { role: 'user', content: `Soru: ${question}\n\nServis cevapları:\n${parts.join('\n\n')}` }

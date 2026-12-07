@@ -45,7 +45,8 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    bayrak, tutar) kodu okumak yetmez. Sayfanın smoke senaryosu varsa `heal_service_record` aracını
    sayfanın etiketiyle çağır (terminal: `node tools/servis.mjs --kaydet --etiket @sayfa`). Çıktı her
    çağrının **profilidir**: alan adları, tipler, liste boyu, kod alanlarının aldığı değerler, sayı ve
-   tarih aralıkları. Kimlik niteliğindeki alanlar gizlidir; onları görmeye çalışma.
+   tarih aralıkları. Kişisel veri alanları (ad, telefon, e-posta, IBAN, adres,
+   kimlik ve kart no) gizlidir; onları görmeye çalışma. Müşteri no gibi iç numaralar görünür.
    - Profildeki her **kod değeri** ve her **evet/hayır alanı** için UI kodunda karşılığını bul: bu değer
      geldiğinde ekranda ne değişiyor (satır, rozet, kapalı düğme, ek alan)? Her biri bir kural satırıdır.
    - Değerler arasındaki ilişkiyi anlamak gerekiyorsa `heal_service_ask` ile yerel modele **tek ve somut**
