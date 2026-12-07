@@ -62,8 +62,16 @@ if (env.HEAL_JAVA_HOME) env.JAVA_HOME = env.HEAL_JAVA_HOME;
 const mvn = run(mvnCommand, ['-v']);
 if (previousJavaHome !== undefined) env.JAVA_HOME = previousJavaHome;
 const mvnVersion = /Apache Maven ([\d.]+)/.exec(mvn.text)?.[1];
-check('Maven', mvn.ok && mvnVersion ? 'ok' : 'fail', mvnVersion ? `sürüm ${mvnVersion} (${mvnSource})` : `çalışmadı (${mvnSource})`,
-  'Maven PATH\'te değilse heal.env içinde HEAL_MVN ile mvn.cmd yolunu verin (IntelliJ ile gelen Maven de olur: <IntelliJ>\\plugins\\maven-plugin\\lib\\maven3\\bin\\mvn.cmd).');
+const mvnFileMissing = env.HEAL_MVN && !existsSync(env.HEAL_MVN);
+if (mvnFileMissing) {
+  const sibling = path.join(path.dirname(env.HEAL_MVN), 'mvn.cmd');
+  check('Maven', 'fail', `HEAL_MVN dosyası yok: ${path.basename(env.HEAL_MVN)}`,
+    existsSync(sibling) ? 'Aynı klasörde mvn.cmd var; HEAL_MVN yolunun sonunu mvn.cmd yapın. (mvnw.cmd Maven klasöründe değil, proje kökünde durur.)'
+      : 'HEAL_MVN, mvn.cmd dosyasının tam yolu olmalı (<maven>\\bin\\mvn.cmd). Projede mvnw.cmd varsa alanı boş bırakın.');
+} else {
+  check('Maven', mvn.ok && mvnVersion ? 'ok' : 'fail', mvnVersion ? `sürüm ${mvnVersion} (${mvnSource})` : `çalışmadı (${mvnSource})`,
+    'Maven PATH\'te değilse heal.env içinde HEAL_MVN ile mvn.cmd yolunu verin (IntelliJ ile gelen Maven de olur: <IntelliJ>\\plugins\\maven-plugin\\lib\\maven3\\bin\\mvn.cmd).');
+}
 
 // ---------- Maven repository ----------
 const settings = env.HEAL_MAVEN_SETTINGS || path.join(os.homedir(), '.m2', 'settings.xml');
@@ -90,8 +98,24 @@ let chromeMajor;
 if (chrome) {
   chromeMajor = readdirSync(path.dirname(chrome)).map(name => /^(\d+)\.\d+\.\d+\.\d+$/.exec(name)?.[1]).filter(Boolean).sort((a, b) => b - a)[0];
 }
-check('Chrome', chrome ? 'ok' : 'fail', chrome ? `kurulu${chromeMajor ? `, sürüm ${chromeMajor}` : ''}` : 'bulunamadı',
-  'Chrome yoksa pom.xml içinde selenide.browser değerini edge yapın.');
+const edge = [env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', env.ProgramFiles ?? 'C:\\Program Files']
+  .map(root => path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find(candidate => existsSync(candidate));
+// What the test project says about its browser: pom, properties files and Java sources.
+const browserSources = [path.join(testsRoot, 'pom.xml'),
+  ...walkAll(path.join(testsRoot, 'src', 'test', 'resources')).filter(file => /\.(properties|xml|ya?ml)$/i.test(file)),
+  ...walk(path.join(testsRoot, kitConfig.javaTestRoot))].map(file => safeRead(file)).join('\n');
+const projectUsesEdge = /browser["'\s]*[=:,]\s*["']?(ms)?edge|EdgeDriver|msedgedriver|webdriver\.edge\.driver/i.test(browserSources);
+const projectUsesChrome = /browser["'\s]*[=:,]\s*["']?chrome|ChromeDriver|webdriver\.chrome\.driver/i.test(browserSources);
+const projectSetsDriver = /webdriver\.(chrome|edge)\.driver|msedgedriver|chromedriver(\.exe)?["']/i.test(browserSources);
+
+if (chrome) {
+  check('Tarayıcı', 'ok', `Chrome kurulu${chromeMajor ? `, sürüm ${chromeMajor}` : ''}${projectUsesEdge && !projectUsesChrome ? '; test projesi Edge kullanıyor görünüyor' : ''}`);
+} else if (edge) {
+  check('Tarayıcı', projectUsesEdge ? 'ok' : 'warn', projectUsesEdge ? 'Edge kurulu; test projesi Edge kullanıyor' : 'Chrome yok, Edge kurulu',
+    'Testleriniz zaten Edge ile koşuyorsa bir şey yapmayın. Chrome bekliyorsa tarayıcı ayarını (selenide.browser) edge yapın.');
+} else {
+  check('Tarayıcı', 'fail', 'Chrome da Edge de bulunamadı', 'Testlerin kullandığı tarayıcı bu makinede kurulu olmalı.');
+}
 
 if (env.HEAL_CHROMEDRIVER) {
   const driver = existsSync(env.HEAL_CHROMEDRIVER) ? run(quote(env.HEAL_CHROMEDRIVER), ['--version']) : { ok: false, text: '' };
@@ -99,9 +123,11 @@ if (env.HEAL_CHROMEDRIVER) {
   const matches = driverMajor && (!chromeMajor || driverMajor === chromeMajor);
   check('ChromeDriver', matches ? 'ok' : 'fail', driverMajor ? `sürüm ${driverMajor} (HEAL_CHROMEDRIVER)` : 'HEAL_CHROMEDRIVER yolu çalışmıyor',
     `Sürücünün ana sürümü Chrome ile aynı olmalı${chromeMajor ? ` (${chromeMajor})` : ''}.`);
+} else if (projectSetsDriver) {
+  check('Tarayıcı sürücüsü', 'ok', 'test projesi sürücü yolunu kendi veriyor');
 } else {
-  check('ChromeDriver', 'warn', 'HEAL_CHROMEDRIVER boş; Selenium sürücüyü internetten indirmeye çalışacak',
-    `İnternete çıkış yoksa test "tarayici-baslamadi" ile düşer. Kurum içinden Chrome ${chromeMajor ?? ''} ile aynı sürümde chromedriver.exe edinip yolunu HEAL_CHROMEDRIVER'a yazın.`);
+  check('Tarayıcı sürücüsü', 'warn', 'HEAL_CHROMEDRIVER boş ve projede sürücü yolu görülmedi; Selenium sürücüyü internetten indirmeye çalışacak',
+    'Mevcut testleriniz bu makinede zaten koşuyorsa bir şey yapmayın. İnternete çıkış yoksa test "tarayici-baslamadi" ile düşer; o durumda tarayıcıyla aynı sürümde sürücünün yolunu HEAL_CHROMEDRIVER\'a yazın.');
 }
 
 // ---------- Test project ----------
@@ -112,7 +138,10 @@ if (existsSync(pomFile)) {
   check('pom.xml', missing.length === 0 ? 'ok' : 'fail', missing.length === 0 ? 'Selenide ve Cucumber tanımlı' : `eksik bağımlılık: ${missing.join(', ')}`,
     'tools/ klasörü Selenide + Cucumber kullanan test projesinin kökünde durmalı.');
 } else {
-  check('pom.xml', 'fail', 'bulunamadı', 'tools/ ve .github/ klasörlerini test projesinin köküne (pom.xml\'in yanına) kopyalayın.');
+  const withPom = readdirSync(testsRoot, { withFileTypes: true }).filter(entry => entry.isDirectory() && existsSync(path.join(testsRoot, entry.name, 'pom.xml'))).map(entry => entry.name);
+  check('pom.xml', 'fail', withPom.length ? `kit bir üst klasörde duruyor; pom.xml şu alt klasörde: ${withPom.join(', ')}` : 'bulunamadı',
+    withPom.length ? 'tools/ klasörünü ve heal.config.json, heal.env, run-tests.cmd dosyalarını o klasöre (pom.xml\'in yanına) taşıyın, sonra panelde kit klasörü olarak onu seçin. .github/ en üstte kalabilir.'
+      : 'tools/ ve .github/ klasörlerini test projesinin köküne (pom.xml\'in yanına) kopyalayın.');
 }
 
 const javaFiles = walk(path.join(testsRoot, kitConfig.javaTestRoot));
@@ -155,12 +184,16 @@ if (!env.HEAL_LLM_ENDPOINT) {
 } else {
   const tlsHint = 'Ayrıntılı deneme: node tools/llm-test.mjs. Sertifika hatasıysa kurum kök sertifikasının .pem dosyasını NODE_EXTRA_CA_CERTS ile gösterin. 401/403 ise anahtarı, 404 ise adresin sonunu (/chat/completions) kontrol edin.';
   const { models } = await listModels();
-  if (models.length > 0) {
-    const known = !env.HEAL_LLM_MODEL || models.includes(env.HEAL_LLM_MODEL);
-    check('LLM modelleri', known ? 'ok' : 'fail', 'sunucudaki adlar: ' + models.slice(0, 12).join(', '),
-      'HEAL_LLM_MODEL (' + env.HEAL_LLM_MODEL + ') bu listede yok; listeden birini yazın.');
-  }
   const ping = await chat([{ role: 'user', content: 'Reply with the single word: ok' }], { maxTokens: 20, timeoutMs: 60000, title: 'LLM ping' });
+  if (models.length > 0) {
+    const wanted = env.HEAL_LLM_MODEL;
+    const exact = !wanted || models.includes(wanted);
+    const routed = wanted ? models.filter(name => name.endsWith('/' + wanted)) : [];
+    const listed = 'sunucudaki adlar: ' + models.slice(0, 12).join(', ');
+    if (exact) check('LLM modelleri', 'ok', listed);
+    else if (ping.ok) check('LLM modelleri', 'ok', listed + (routed.length ? ' | ' + wanted + ' listede ' + routed.join(', ') + ' olarak geçiyor; sunucu kısa adı da kabul ediyor' : ' | ' + wanted + ' listede yok ama sunucu kabul ediyor'));
+    else check('LLM modelleri', 'fail', listed, 'HEAL_LLM_MODEL (' + wanted + ') bu listede yok; listeden birini yazın.');
+  }
   if (ping.ok) {
     check('Yerel LLM', 'ok', 'cevap verdi, ' + ping.ms + ' ms (model: ' + (env.HEAL_LLM_MODEL ?? 'varsayılan') + ')');
   } else {
@@ -198,6 +231,14 @@ function walk(dir) {
   return readdirSync(dir).flatMap(name => {
     const entry = path.join(dir, name);
     return statSync(entry).isDirectory() ? walk(entry) : entry.endsWith('.java') ? [entry] : [];
+  });
+}
+
+function walkAll(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap(name => {
+    const entry = path.join(dir, name);
+    return statSync(entry).isDirectory() ? walkAll(entry) : [entry];
   });
 }
 
