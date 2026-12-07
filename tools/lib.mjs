@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.4.3';
+export const KIT_VERSION = '0.5.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,8 +37,18 @@ export const DEFAULT_CONFIG = {
   testIdTypes: {
     button: 'btn', input: 'input', select: 'select', checkbox: 'checkbox', radio: 'radio', link: 'link',
     modal: 'modal', dialog: 'dialog', table: 'table', row: 'row', cell: 'cell', nav: 'nav', menu: 'menu',
-    form: 'form', fieldset: 'fieldset', message: 'alert', panel: 'alert', error: 'error', item: 'item', page: 'page'
+    form: 'form', fieldset: 'fieldset', message: 'alert', panel: 'alert', error: 'error', item: 'item', page: 'page',
+    tab: 'tab', accordion: 'accordion', card: 'card', pagination: 'pagination', tree: 'tree', upload: 'upload',
+    stepper: 'stepper', tooltip: 'tooltip', tag: 'tag', text: 'text', title: 'title', list: 'list'
   },
+  // Which elements get a test id. "all": every interactive element and every component in every
+  // branch of the page, except pure layout and plumbing. "interactive": only elements a test
+  // clicks, fills or asserts on.
+  idCoverage: 'all',
+  // Component names (after the library's common prefix is removed) that never get an id.
+  skipComponents: '^(Fragment|Suspense|StrictMode|.*Provider|.*Context|.*Consumer|.*Router|Routes?|Switch|Redirect|Navigate|Outlet|ErrorBoundary|Row|Col|Column|Grid|Box|Flex|Stack|Space|Spacer|Divider|Container|Layout|Wrapper|Content|Icon|.*Icon|Trans|Helmet|Portal|Transition|Spin|Spinner|Loader|Loading|Skeleton)$',
+  // Import shortcuts of the UI project that tsconfig.json does not declare: "@app/": "src/app/".
+  importAliases: {},
   // Ids inside a sub component of the page use the component's name as {page} ("component") or the page's ("page").
   subComponentSegment: 'component',
   // Folders, relative to the test project root.

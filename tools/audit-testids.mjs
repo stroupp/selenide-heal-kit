@@ -21,7 +21,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { declaredProps, recordUsages } from './catalog.mjs';
 import { config, ensureDir, flowDir, journal, loadEnv, parseArgs, recordObstacle, runLog, startRun } from './lib.mjs';
-import { buildId, conformance, reservedWords, slugTokens } from './naming.mjs';
+import { buildId, conformance, reservedWords, slugTokens, typeWord } from './naming.mjs';
 
 loadEnv();
 startRun('audit');
@@ -31,6 +31,14 @@ const EXTRA_KINDS = Object.entries(settings.extraComponentKinds).map(([kind, pat
 const ASSERTABLE = new RegExp(settings.assertableClassPattern, 'i');
 const { options } = parseArgs();
 const planFile = path.resolve(options.plan ?? path.join(flowDir, 'testid-plan.json'));
+const COVER_ALL = settings.idCoverage !== 'interactive';
+const SKIP = new RegExp(settings.skipComponents);
+const FILE_LIMIT = 400;
+const sourceCache = new Map();
+const targetCache = new Map();
+const unresolved = new Set();
+const skipped = new Map(); // component name -> { count, reason }
+let aliases = [];
 
 if (options.apply) {
   applyPlan();
@@ -50,15 +58,17 @@ function audit() {
     process.exit(1);
   }
 
+  aliases = loadAliases(uiRoot);
   const page = slugTokens(options.page ?? defaultPageName(entry)).join('-');
   const files = collectFiles(entry);
   const imports = new Map(files.map(file => [file, importsOf(file)]));
   const idFromUsage = new Set();
   const uses = usageCounts(files, imports, idFromUsage);
+  const prefixes = packagePrefixes(imports);
 
   const usages = [];
   const items = files.flatMap(file => scanFile({
-    file, isEntry: file === entry, page, uiRoot, imports: imports.get(file), uses, usages, idFromUsage
+    file, isEntry: file === entry, page, uiRoot, imports: imports.get(file), uses, usages, idFromUsage, files, prefixes
   }));
   dedupeProposals(items);
 
@@ -107,6 +117,15 @@ function audit() {
     console.log(`Karşılaşılan kütüphane bileşenleri: ${libraries.join(', ')}`);
     console.log('Ayrıntı: node tools/rapor.mjs --bilesenler');
   }
+  if (skipped.size > 0) {
+    console.log(`Id önerilmeyen bileşenler: ${[...skipped].map(([name, info]) => `${name}${info.count > 1 ? `×${info.count}` : ''} (${info.reason})`).join(', ')}`);
+  }
+  if (unresolved.size > 0) {
+    console.log(`Çözülemeyen yerel import (içi taranamadı): ${[...unresolved].slice(0, 20).join(', ')}${unresolved.size > 20 ? ` ... +${unresolved.size - 20}` : ''}`);
+    console.log('  -> Kısaltma tsconfig.json dışında tanımlıysa heal.config.json içinde importAliases ile verin: {"@app/": "src/app/"}');
+  }
+  if (files.length >= FILE_LIMIT) console.log(`UYARI: dosya sınırına (${FILE_LIMIT}) ulaşıldı; sayfanın bir kısmı taranmamış olabilir.`);
+  console.log(`Kapsam: ${COVER_ALL ? 'all (her dal, her bileşen)' : 'interactive'}`);
   console.log(`Önerilen mod: ${mode}${mode === 'id-hazir' ? ' (test-id adımlarını atla, doğrudan test üret)' : ' (önerilen id\'leri gözden geçir, onaylat, sonra --apply)'}`);
   console.log(`Plan: ${path.relative(process.cwd(), planFile)}`);
   runLog(files.map(file => `${rel(uiRoot, file)}  kullanim=${uses.get(file) ?? '-'}`).join('\n'), 'taranan dosyalar ve sayfadaki kullanim sayilari');
@@ -114,6 +133,9 @@ function audit() {
     tool: 'audit', page, files: files.length, ...summary,
     unnamed: items.filter(item => /ad çıkarılamadı/.test(item.note ?? '')).length,
     subFiles: files.length - 1,
+    skipped: [...skipped.values()].reduce((sum, info) => sum + info.count, 0),
+    unresolved: unresolved.size,
+    coverage: COVER_ALL ? 'all' : 'interactive',
     components: new Set(usages.map(usage => `${usage.source}/${usage.name}`)).size,
     mode
   });
@@ -159,51 +181,156 @@ function applyPlan() {
 
 // ---------- files and imports ----------
 
-function collectFiles(entry) {
-  const seen = [entry];
-  for (let i = 0; i < seen.length && seen.length < 80; i++) {
-    for (const { specifier } of importsOf(seen[i]).list) {
-      if (!specifier.startsWith('.')) continue;
-      const resolved = resolveImport(path.dirname(seen[i]), specifier);
-      if (resolved && !seen.includes(resolved) && hasJsx(resolved)) {
-        seen.push(resolved);
-      }
-    }
-  }
-  return seen;
+function read(file) {
+  if (!sourceCache.has(file)) sourceCache.set(file, readFileSync(file, 'utf8'));
+  return sourceCache.get(file);
 }
 
-/** Import statements of a file: which local name comes from which module. */
-function importsOf(file) {
-  const source = readFileSync(file, 'utf8');
+/**
+ * Import shortcuts of the UI project: tsconfig/jsconfig "paths" and "baseUrl", importAliases from
+ * heal.config.json, the common "@/" and "~/", and bare paths under src ("components/Foo").
+ * Each entry: [prefix, target folder or file, exact match].
+ */
+function loadAliases(uiRoot) {
   const list = [];
+  let baseUrl;
+  for (const name of ['tsconfig.json', 'tsconfig.app.json', 'jsconfig.json']) {
+    const file = path.join(uiRoot, name);
+    if (!existsSync(file)) continue;
+    try {
+      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1');
+      const compiler = JSON.parse(text).compilerOptions ?? {};
+      if (compiler.baseUrl) baseUrl ??= path.resolve(uiRoot, compiler.baseUrl);
+      for (const [pattern, targets] of Object.entries(compiler.paths ?? {})) {
+        for (const target of targets) {
+          list.push([pattern.replace(/\*$/, ''), path.resolve(baseUrl ?? uiRoot, target.replace(/\*$/, '')), !pattern.endsWith('*')]);
+        }
+      }
+    } catch { /* not plain JSON; the fallbacks below still apply */ }
+  }
+  for (const [prefix, target] of Object.entries(settings.importAliases ?? {})) list.push([prefix, path.resolve(uiRoot, target), false]);
+  list.push(['@/', path.join(uiRoot, 'src'), false], ['~/', path.join(uiRoot, 'src'), false]);
+  for (const root of [baseUrl, path.join(uiRoot, 'src'), uiRoot].filter(Boolean)) list.push(['', root, false]);
+  return list;
+}
+
+function tryFile(base) {
+  const extensions = ['.tsx', '.jsx', '.ts', '.js'];
+  const tries = [base, ...extensions.map(ext => base + ext), ...extensions.map(ext => path.join(base, `index${ext}`))];
+  return tries.find(file => /\.(tsx|jsx|ts|js)$/.test(file) && existsSync(file));
+}
+
+/** The project file an import points at, or undefined for a package. */
+function resolveImport(dir, specifier) {
+  if (specifier.startsWith('.')) {
+    const file = tryFile(path.resolve(dir, specifier));
+    if (!file && !/\.(s?css|less|svg|png|jpe?g|gif|json|woff2?)$/.test(specifier)) unresolved.add(specifier);
+    return file;
+  }
+  let declaredAlias = false;
+  for (const [prefix, target, exact] of aliases) {
+    if (exact ? specifier !== prefix : !specifier.startsWith(prefix)) continue;
+    const file = tryFile(exact ? target : path.join(target, specifier.slice(prefix.length)));
+    if (file && !file.includes(`${path.sep}node_modules${path.sep}`)) return file;
+    if (prefix) declaredAlias = true;
+  }
+  if (declaredAlias) unresolved.add(specifier);
+  return undefined;
+}
+
+/** Import statements of a file: which local name comes from which module, and under which exported name. */
+function importsOf(file) {
+  const source = read(file);
   const names = new Map(); // local name -> specifier
-  for (const match of source.matchAll(/import\s+(?:([^'"]*?)\s+from\s+)?['"]([^'"]+)['"]/g)) {
+  const imported = new Map(); // local name -> exported name ("default", "*" or the name)
+  for (const match of source.matchAll(/import\s+(?:type\s+)?(?:([^'"]*?)\s+from\s+)?['"]([^'"]+)['"]/g)) {
     const [, clause = '', specifier] = match;
-    list.push({ specifier });
     const named = /\{([^}]*)\}/.exec(clause)?.[1] ?? '';
     for (const part of named.split(',')) {
-      const local = part.trim().split(/\s+as\s+/).pop();
-      if (local) names.set(local, specifier);
+      const [from, local = from] = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/);
+      if (local) {
+        names.set(local, specifier);
+        imported.set(local, from);
+      }
     }
     const rest = clause.replace(/\{[^}]*\}/, '');
     const namespace = /\*\s+as\s+(\w+)/.exec(rest)?.[1];
-    if (namespace) names.set(namespace, specifier);
+    if (namespace) {
+      names.set(namespace, specifier);
+      imported.set(namespace, '*');
+    }
     const fallback = rest.replace(/\*\s+as\s+\w+/, '').replace(/,/g, ' ').trim().split(/\s+/)[0];
-    if (fallback && /^[A-Za-z_]\w*$/.test(fallback)) names.set(fallback, specifier);
+    if (fallback && /^[A-Za-z_]\w*$/.test(fallback)) {
+      names.set(fallback, specifier);
+      imported.set(fallback, 'default');
+    }
   }
-  return { list, names, dir: path.dirname(file) };
+  // const Page = lazy(() => import('./Page'))
+  for (const match of source.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*(?:React\.)?(?:lazy|loadable|dynamic)\(\s*(?:async\s*)?\(\)\s*=>\s*import\(\s*(?:\/\*[\s\S]*?\*\/\s*)?['"]([^'"]+)['"]/g)) {
+    names.set(match[1], match[2]);
+    imported.set(match[1], 'default');
+  }
+  return { names, imported, dir: path.dirname(file) };
+}
+
+/** Follows index ("barrel") files to the file that really holds the component. */
+function resolveExport(file, name, depth = 0) {
+  if (!file || depth > 5) return file;
+  const source = read(file);
+  const dir = path.dirname(file);
+  for (const match of source.matchAll(/export\s+\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]/g)) {
+    for (const part of match[1].split(',')) {
+      const [from, to = from] = part.trim().split(/\s+as\s+/);
+      if (to === name) return resolveExport(resolveImport(dir, match[2]), from, depth + 1) ?? file;
+    }
+  }
+  if (hasJsx(file)) return file;
+  // import X from './X'; export { X }  /  export default X
+  const own = importsOf(file);
+  const local = name === 'default' ? /export\s+default\s+(\w+)\s*;?/.exec(source)?.[1] : name;
+  if (local && own.names.has(local)) {
+    return resolveExport(resolveImport(dir, own.names.get(local)), own.imported.get(local) ?? 'default', depth + 1) ?? file;
+  }
+  for (const match of source.matchAll(/export\s+\*\s+from\s+['"]([^'"]+)['"]/g)) {
+    const found = resolveExport(resolveImport(dir, match[1]), name, depth + 1);
+    if (found && hasJsx(found) && new RegExp(`\\b${name}\\b`).test(read(found))) return found;
+  }
+  return file;
+}
+
+/** The project file behind a name a file imported, through shortcuts and index files. Undefined for packages. */
+function targetOf(info, local) {
+  const specifier = info.names.get(local);
+  if (!specifier) return undefined;
+  const key = `${info.dir}|${specifier}|${info.imported.get(local)}`;
+  if (!targetCache.has(key)) {
+    const file = resolveImport(info.dir, specifier);
+    targetCache.set(key, file ? resolveExport(file, info.imported.get(local) ?? 'default') : undefined);
+  }
+  return targetCache.get(key);
+}
+
+/** The page file and every project component reachable from it. */
+function collectFiles(entry) {
+  const seen = [entry];
+  for (let i = 0; i < seen.length && seen.length < FILE_LIMIT; i++) {
+    const info = importsOf(seen[i]);
+    for (const local of info.names.keys()) {
+      const target = targetOf(info, local);
+      if (target && !seen.includes(target) && hasJsx(target)) seen.push(target);
+    }
+  }
+  return seen;
 }
 
 /** How often the components of each scanned file are used on the page (JSX tags over all scanned files). */
 function usageCounts(files, imports, idFromUsage) {
   const counts = new Map();
   for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    const { names, dir } = imports.get(file);
-    for (const [name, specifier] of names) {
-      if (!specifier.startsWith('.')) continue;
-      const target = resolveImport(dir, specifier);
+    const source = read(file);
+    const info = imports.get(file);
+    for (const name of info.names.keys()) {
+      const target = targetOf(info, name);
       if (!target || !files.includes(target)) continue;
       const tags = [...source.matchAll(new RegExp(`<${name}(?=[\\s/>.])`, 'g'))];
       // A tag inside .map(...) or with a key is rendered several times.
@@ -216,14 +343,8 @@ function usageCounts(files, imports, idFromUsage) {
   return counts;
 }
 
-function resolveImport(dir, specifier) {
-  const base = path.resolve(dir, specifier);
-  const tries = [base, ...['.tsx', '.jsx', '.ts', '.js'].map(ext => base + ext), ...['.tsx', '.jsx', '.ts', '.js'].map(ext => path.join(base, `index${ext}`))];
-  return tries.find(file => existsSync(file) && /\.(tsx|jsx|ts|js)$/.test(file));
-}
-
 function hasJsx(file) {
-  const source = readFileSync(file, 'utf8');
+  const source = read(file);
   return /<[A-Za-z][\w.-]*[\s/>]/.test(source) && /\breturn\b|=>\s*\(?\s*</.test(source);
 }
 
@@ -232,10 +353,36 @@ function packageOf(specifier) {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 }
 
+/** The prefix all components of a package share ("Acme" in AcmeButton, AcmeInput), per package. */
+function packagePrefixes(imports) {
+  const byPackage = new Map();
+  for (const info of imports.values()) {
+    for (const [local, specifier] of info.names) {
+      if (!/^[A-Z]/.test(local) || targetOf(info, local) || specifier.startsWith('.')) continue;
+      const key = packageOf(specifier);
+      byPackage.set(key, (byPackage.get(key) ?? new Set()).add(local));
+    }
+  }
+  const prefixes = new Map();
+  for (const [key, names] of byPackage) {
+    const firsts = [...names].map(name => /^[A-Z][a-z0-9]*/.exec(name)?.[0]);
+    if (names.size >= 2 && firsts.every(first => first && first === firsts[0]) && [...names].every(name => name.length > firsts[0].length)) {
+      prefixes.set(key, firsts[0]);
+    }
+  }
+  return prefixes;
+}
+
+/** What a styled-components name is built on: styled.button -> "button", styled(AcmeSelect) -> "AcmeSelect". */
+function styledBase(source, name) {
+  const match = new RegExp(`\\b${name}\\s*=\\s*styled(?:\\.(\\w+)|\\(\\s*(\\w+))`).exec(source);
+  return match ? match[1] ?? match[2] : undefined;
+}
+
 // ---------- scanning ----------
 
-function scanFile({ file, isEntry, page, uiRoot, imports, uses, usages, idFromUsage }) {
-  const source = readFileSync(file, 'utf8');
+function scanFile({ file, isEntry, page, uiRoot, imports, uses, usages, idFromUsage, files, prefixes }) {
+  const source = read(file);
   const items = [];
   const rootIndex = isEntry ? firstReturnedTag(source) : -1;
   const singleUse = isEntry || (uses.get(file) ?? 1) <= 1;
@@ -249,21 +396,60 @@ function scanFile({ file, isEntry, page, uiRoot, imports, uses, usages, idFromUs
 
     const existing = tag.attrs[TEST_ID];
     const isRoot = match.index === rootIndex;
-    const kind = isRoot ? 'page' : kindOf(tag);
+    let kind = isRoot ? 'page' : kindOf(tag);
     const isComponent = /^[A-Z]/.test(tag.name) || tag.name.includes('-');
 
     // Where the component comes from: a package, a local file, or a custom element.
     let source_ = 'bilinmiyor';
     let localTarget;
+    let type; // id word for a component the standard has no kind for
+    let bare = tag.name;
     if (isComponent) {
-      const specifier = imports.names.get(tag.name.split('.')[0]);
-      if (specifier?.startsWith('.')) {
+      const local = tag.name.split('.')[0];
+      const specifier = imports.names.get(local);
+      localTarget = specifier ? targetOf(imports, local) : undefined;
+      if (localTarget || specifier?.startsWith('.')) {
         source_ = 'yerel';
-        localTarget = resolveImport(imports.dir, specifier);
       } else if (specifier) {
         source_ = packageOf(specifier);
       } else if (tag.name.includes('-')) {
         source_ = 'custom-element';
+      }
+      const prefix = prefixes.get(source_);
+      bare = tag.name.split('.').pop();
+      if (prefix && bare.startsWith(prefix)) bare = bare.slice(prefix.length);
+
+      // Decide what gets no id, and give the rest a kind: every component in every branch is covered.
+      let skipReason;
+      if (!existing && !isRoot) {
+        const singleLocal = localTarget && uses.has(localTarget) && uses.get(localTarget) <= 1;
+        const styled = source_ === 'bilinmiyor' ? styledBase(source, bare)
+          : localTarget && !files.includes(localTarget) ? styledBase(read(localTarget), imports.imported.get(local) ?? bare) : undefined;
+        if (singleLocal) {
+          skipReason = 'tek kullanım: id\'ler bileşenin içinde';
+        } else if (styled) {
+          kind = kindOf({ name: styled, attrs: tag.attrs });
+          if (!kind && /^[A-Z]/.test(styled) && COVER_ALL && !SKIP.test(styled)) {
+            kind = 'component';
+            type = slugTokens(styled).at(-1);
+          }
+          if (!kind) skipReason = 'stil sarmalayıcısı';
+        } else if (SKIP.test(bare) && !tag.attrs.onClick) {
+          kind = undefined;
+          skipReason = 'yerleşim ya da altyapı';
+        } else if (!kind && source_ === 'bilinmiyor') {
+          skipReason = 'aynı dosyada tanımlı ya da değişken';
+        } else if (!kind && COVER_ALL) {
+          kind = 'component';
+          type = slugTokens(bare).at(-1);
+        } else if (!kind) {
+          skipReason = 'kapsam: interactive';
+        }
+      }
+      if (skipReason && source_ !== 'bilinmiyor') {
+        const entry = skipped.get(tag.name) ?? { count: 0, reason: skipReason };
+        entry.count++;
+        skipped.set(tag.name, entry);
       }
       const usage = {
         ref: `${file}:${match.index}`,
@@ -291,7 +477,7 @@ function scanFile({ file, isEntry, page, uiRoot, imports, uses, usages, idFromUs
     if (existing) {
       if (typeof existing.literal === 'string') {
         item.existing = existing.literal;
-        const problem = conformance(existing.literal);
+        const problem = conformance(existing.literal, isComponent ? slugTokens(bare).at(-1) : undefined);
         item.status = problem ? 'nonconforming' : 'ok';
         if (problem) item.note = problem;
       } else {
@@ -307,34 +493,41 @@ function scanFile({ file, isEntry, page, uiRoot, imports, uses, usages, idFromUs
     if (isComponent && localTarget && uses.has(localTarget) && uses.get(localTarget) <= 1) continue;
 
     const reserved = reservedWords(segment, item.kind);
+    if (type) {
+      reserved.add(type);
+      item.kind = type;
+    }
     const rawHint = isRoot ? [] : slugTokens(hintFor(source, match.index, tag));
-    const hint = rawHint.filter(token => !reserved.has(token));
-    item.proposed = buildId({ page: segment, kind: item.kind, name: hint.slice(0, 3) });
+    let hint = rawHint.filter(token => !reserved.has(token));
+    // No label, name or handler to go by: the component's own name says what it is (ProductSummaryCard -> product-summary).
+    if (hint.length === 0 && isComponent && !isRoot) hint = slugTokens(bare).filter(token => !reserved.has(token) && token !== `${typeWord(item.kind)}s`);
+    item.proposed = buildId({ page: segment, kind: item.kind, type, name: hint.slice(0, 3) });
     // A container named like its component (the "Contact" fieldset of ContactSection) needs no further name.
-    if (hint.length === 0 && !isRoot && !(rawHint.length > 0 && ['fieldset', 'form', 'table', 'nav', 'dialog', 'modal'].includes(item.kind))) {
+    if (hint.length === 0 && !isRoot && !type && !(rawHint.length > 0 && ['fieldset', 'form', 'table', 'nav', 'dialog', 'modal'].includes(item.kind))) {
       item.note = 'ad çıkarılamadı, elle adlandır';
     }
 
     if (tag.attrs.key?.expr) {
-      const listKind = ['row', 'cell'].includes(item.kind) ? item.kind : 'item';
+      const listKind = ['row', 'cell', 'card'].includes(item.kind) ? item.kind : 'item';
       item.kind = listKind;
-      item.proposedExpr = `\`${buildId({ page: segment, kind: listKind, name: '§' }).replace('§', `\${${tag.attrs.key.expr}}`)}\``;
-      item.proposed = buildId({ page: segment, kind: listKind, name: '§' }).replace('§', `<${tag.attrs.key.expr}>`);
+      item.proposedExpr = `\`${buildId({ page: segment, kind: listKind, type: type && listKind === 'item' ? type : undefined, name: '§' }).replace('§', `\${${tag.attrs.key.expr}}`)}\``;
+      item.proposed = buildId({ page: segment, kind: listKind, type: type && listKind === 'item' ? type : undefined, name: '§' }).replace('§', `<${tag.attrs.key.expr}>`);
       item.note = 'liste elemanı, id anahtardan üretilir';
     }
 
-    if (isComponent) {
+    // Inside a component that is rendered several times a fixed id would repeat, for library components too.
+    const repeatedHere = !isEntry && (idFromUsage.has(file) || !singleUse);
+    if (repeatedHere) {
+      const suffix = buildId({ page: '', kind: item.kind, type, name: hint.slice(0, 3) }).replace(new RegExp('^' + slugTokens(settings.testIdPrefix).join('-') + '-'), '');
+      item.status = 'inside-component';
+      item.apply = false;
+      item.suffix = suffix;
+      item.note = [item.note, (idFromUsage.has(file) ? 'id kullanım yerinden veriliyor' : 'bileşen sayfada birden çok kez çiziliyor (liste ya da tekrar), sabit id tekrar eder')
+        + `. Bileşen ${TEST_ID} prop'unu alıp bu elemana "<gelen id>-${suffix}" biçiminde vermeli`].filter(Boolean).join('; ');
+    } else if (isComponent) {
       item.status = 'component';
       item.apply = true;
       item.note = [item.note, `${source_ === 'yerel' ? 'yerel bileşen' : source_}: bu prop'u DOM'a aktarmalı; adım 7 doğrular`].filter(Boolean).join('; ');
-    } else if (idFromUsage.has(file)) {
-      item.status = 'inside-component';
-      item.apply = false;
-      item.note = [item.note, 'id kullanım yerinden veriliyor; bileşen onu bu elemana aktarmalı'].filter(Boolean).join('; ');
-    } else if (!singleUse) {
-      item.status = 'inside-component';
-      item.apply = false;
-      item.note = [item.note, `bileşen sayfada ${uses.get(file)} kez kullanılıyor: sabit id tekrar eder, id kullanım yerinden gelmeli`].filter(Boolean).join('; ');
     } else {
       item.status = 'missing';
       item.apply = true;
@@ -458,8 +651,18 @@ function kindOf(tag) {
     if (/checkbox|switch|toggle/i.test(name)) return 'checkbox';
     if (/radio/i.test(name)) return 'radio';
     if (/select|dropdown|combo/i.test(name)) return 'select';
-    if (/input|field|textbox|textarea|datepicker/i.test(name)) return 'input';
+    if (/input|field|textbox|textarea/i.test(name)) return 'input';
+    if (/datepicker|calendar|timepicker|autocomplete|search/i.test(name)) return 'input';
     if (/modal/i.test(name)) return 'modal';
+    if (/tabs?$|tabpane|tabitem/i.test(name)) return 'tab';
+    if (/accordion|collapse|expander/i.test(name)) return 'accordion';
+    if (/pagination|pager/i.test(name)) return 'pagination';
+    if (/tree/i.test(name)) return 'tree';
+    if (/upload|filepicker/i.test(name)) return 'upload';
+    if (/stepper|steps|wizard/i.test(name)) return 'stepper';
+    if (/tooltip|popover/i.test(name)) return 'tooltip';
+    if (/card$/i.test(name)) return 'card';
+    if (/badge|chip|tag$/i.test(name)) return 'tag';
     if (/dialog|drawer|popup/i.test(name)) return 'dialog';
     if (/table|datagrid|grid$/i.test(name)) return 'table';
     if (/menu/i.test(name)) return 'menu';
@@ -486,6 +689,14 @@ function hintFor(source, start, tag) {
     const expr = tag.attrs[attribute]?.expr;
     return expr && /^[A-Za-z_]\w*$/.test(expr) ? expr.replace(/^(handle|on|set)(?=[A-Z])/, '') : undefined;
   };
+  // label={t('portfolio.filter.segment')} -> "segment"; options={segmentOptions} -> "segmentOptions"
+  const exprWord = attribute => {
+    const expr = tag.attrs[attribute]?.expr;
+    if (!expr) return undefined;
+    const key = /^[\w.]*\(\s*['"`]([\w.:-]+)['"`]/.exec(expr)?.[1];
+    if (key) return key.split(/[.:]/).pop();
+    return /^[A-Za-z_][\w.]*$/.test(expr) ? expr.split('.').pop().replace(/^(handle|on|set)(?=[A-Z])/, '') : undefined;
+  };
   const placeholder = literal('placeholder');
   const className = literal('className');
 
@@ -494,13 +705,16 @@ function hintFor(source, start, tag) {
     literal('name'),
     literal('label'),
     literal('title'),
+    exprWord('label') ?? exprWord('title') ?? exprWord('name') ?? exprWord('aria-label'),
     labelText(source, start, tag),
     tag.name === 'fieldset' ? /^\s*<legend[^>]*>([^<{]+)</.exec(source.slice(tag.end, tag.end + 200))?.[1] : undefined,
     tag.selfClosing ? undefined : innerText(source, tag),
-    identifier('onClick') ?? identifier('onSubmit'),
+    tag.selfClosing ? undefined : /\{\s*[\w.]*\(\s*['"`]([\w.:-]+)['"`]/.exec(source.slice(tag.end, tag.end + 200).split('<')[0])?.[1]?.split(/[.:]/).pop(),
+    identifier('onClick') ?? identifier('onSubmit') ?? identifier('onChange') ?? identifier('onSelect'),
     placeholder && !/^[\d\s.,]+$/.test(placeholder) ? placeholder : undefined,
     literal('id'),
     identifier('value') ?? identifier('checked'),
+    exprWord('dataSource') ?? exprWord('data') ?? exprWord('rows') ?? exprWord('items') ?? exprWord('options') ?? exprWord('columns') ?? exprWord('placeholder'),
     className
   ].find(value => value && slugTokens(value).length > 0) ?? '';
 }

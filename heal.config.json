@@ -6,6 +6,8 @@
   "testIdPrefix": "",
   "testIdTypes": {},
   "subComponentSegment": "component",
+  "idCoverage": "all",
+  "importAliases": {},
 
   "javaTestRoot": "src/test/java",
   "featureRoot": "src/test/resources",

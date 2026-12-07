@@ -22,11 +22,12 @@ export function typeWord(kind) {
 }
 
 /** Builds an id from its parts. `name` is a list of words or a ready string; empty parts are dropped. */
-export function buildId({ page, kind, name }) {
+export function buildId({ page, kind, name, type }) {
   const parts = {
     prefix: config().testIdPrefix,
     page,
-    type: typeWord(kind),
+    // `type` overrides the word for components the standard has no kind for (accordion, summary ...).
+    type: type ?? typeWord(kind),
     name: Array.isArray(name) ? name.join('-') : name ?? ''
   };
   return config().testIdFormat
@@ -40,10 +41,10 @@ export function reservedWords(page, kind) {
 }
 
 /** Checks an existing id against the standard. Returns a note when it does not conform. */
-export function conformance(id) {
+export function conformance(id, extraType) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)+$/.test(id)) return 'kebab-case değil';
   const tokens = id.split('-');
-  const types = new Set(Object.values(config().testIdTypes));
+  const types = new Set([...Object.values(config().testIdTypes), ...(extraType ? [extraType] : [])]);
   const prefix = slugTokens(config().testIdPrefix).join('-');
   if (prefix && !id.startsWith(`${prefix}-`)) return `proje öneki (${prefix}) yok`;
   if (!tokens.some(token => types.has(token))) return 'tür adı yok (btn, input, select ...)';

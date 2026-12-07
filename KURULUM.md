@@ -215,6 +215,9 @@ kurulumun nasıl uyarlandığını anlar.
 | `testIdPrefix` | boş | Proje öneki (`workflow`). Her önerilen id bununla başlar; mevcut id'lerde yoksa "kurala uymayan" sayılır. |
 | `testIdTypes` | `btn`, `input`, `alert`... | Tür sözcükleri. Yalnızca değiştirmek istediklerinizi yazın: `{"select": "combobox"}`. |
 | `subComponentSegment` | `component` | Alt bileşenin içindeki id'lerde orta bölüm: bileşenin adı (`component`) ya da sayfanın adı (`page`). |
+| `idCoverage` | `all` | Hangi elemanlara id önerilir. `all`: sayfanın her dalındaki her etkileşimli eleman ve her bileşen (yalnızca yerleşim ve altyapı bileşenleri hariç). `interactive`: yalnızca testin tıkladığı, doldurduğu ya da doğruladığı elemanlar. |
+| `skipComponents` | `Row`, `Col`, `Provider`... | Hiç id almayacak bileşen adları (düzenli ifade; kütüphanenin ortak öneki çıkarıldıktan sonraki ad). Denetim çıktısındaki "Id önerilmeyen bileşenler" satırı neyin atlandığını gösterir. |
+| `importAliases` | boş | UI projesinin `tsconfig.json` dışında tanımlı import kısaltmaları: `{"@app/": "src/app/"}`. Denetim "Çözülemeyen yerel import" derse buraya eklenir. `tsconfig.json` içindeki `paths`, `@/` ve `src` altındaki yalın yollar kendiliğinden tanınır. |
 | `javaTestRoot` | `src/test/java` | Test kaynakları başka klasördeyse (çok modüllü proje: `ui-tests/src/test/java`). |
 | `featureRoot` | `src/test/resources` | Feature dosyaları başka klasördeyse. |
 | `testCommand` | `.\\run-tests.cmd` | Testler başka komutla koşuyorsa (`mvn -q -B verify -Pui`, `gradlew test`). `HEAL_TEST_CMD` bunu makine bazında ezer. |

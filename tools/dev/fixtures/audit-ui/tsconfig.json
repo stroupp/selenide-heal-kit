@@ -1,0 +1,7 @@
+{
+  // paths the way a typical project declares them
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/*"], },
+  },
+}

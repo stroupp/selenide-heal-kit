@@ -43,8 +43,19 @@ Betik adları koddan tahmin eder. Plan dosyasında `proposed` alanlarını düze
 - Notunda "ad çıkarılamadı" yazanlara, sayfa koduna bakarak anlamlı bir ad ver.
 - `component` durumundakiler: id kullanım yerinde kalır. Bileşenin prop'u DOM'a aktardığını kontrol et;
   aktarmıyorsa bileşeni `data-test-id` prop'unu iletecek şekilde düzeltmeyi öner.
-- `inside-component` durumundakiler: `apply: false` kalır.
-- Kurala uy: `<sayfa>-<ne>-<tür>`.
+- `inside-component` durumundakiler: betik bunları kendisi yazmaz (`apply: false`), ama **atlanmaz**;
+  sen yazarsın. Bileşen birden çok kez kullanıldığı için sabit id tekrar eder. Bileşene
+  `data-test-id` prop'unu aldır, kök elemanına onu ver, iç elemanlara notta yazan eki ekle
+  (`` `${testId}-btn-select` ``). Kullanım yerindeki id tablodaki `component` satırından gelir.
+- Kurala uy: `heal.config.json` içindeki `testIdFormat`.
+
+Kapsam kuralı: sayfanın her dalındaki her etkileşimli eleman ve her bileşen bir id alır. Çıktının
+sonundaki iki satırı kullanıcıya aynen göster ve üzerinden geç:
+
+- "Id önerilmeyen bileşenler": yalnızca yerleşim ve altyapı bileşenleri ile id'leri kendi içinde
+  olan tek kullanımlı bileşenler burada olmalı. Test edilecek bir bileşen bu listedeyse plana elle ekle.
+- "Çözülemeyen yerel import": bu dosyaların içi taranamadı. Kısaltmayı `heal.config.json` içinde
+  `importAliases` alanına ekleyip denetimi yeniden çalıştır; id eklemeye o zaman geç.
 
 ## 3. Onay al ve uygula
 
