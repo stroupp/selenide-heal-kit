@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { envFile, loadEnv, parseArgs, testsRoot } from './lib.mjs';
+import { envFile, journal, loadEnv, parseArgs, testsRoot } from './lib.mjs';
 
 const { options } = parseArgs();
 const envKeys = loadEnv();
@@ -191,6 +191,7 @@ for (const result of results) {
 const failed = results.filter(result => result.state === 'fail').length;
 const warned = results.filter(result => result.state === 'warn').length;
 console.log(`\n${failed === 0 ? 'Engelleyici sorun yok.' : `${failed} engelleyici sorun var.`}${warned ? ` ${warned} uyarı.` : ''}`);
+journal({ tool: 'doctor', failed, warned, checks: results.map(result => ({ name: result.name, state: result.state, detail: String(result.detail).slice(0, 60) })) });
 process.exitCode = failed === 0 ? 0 : 1;
 
 function walk(dir) {

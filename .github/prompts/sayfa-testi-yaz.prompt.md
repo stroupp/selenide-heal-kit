@@ -117,3 +117,7 @@ eleman hiçbir senaryoda görünmüyorsa kullanıcıya bildir.
 - Yazılan senaryolar ve son koşunun sonucu.
 - Onarılan locator'lar, varsa.
 - `engeller.md` dosyasına eklenen kayıtlar ve açık sorular.
+
+Elle yapılan ya da kullanıcının söylediği önemli bir şey varsa (örneğin "giriş OTP istiyor") günlüğe
+not düş: `node tools/rapor.mjs --not "..."` (MCP aracı: `heal_note`). Son olarak durum raporunu
+üret ve çıktısını göster: `node tools/rapor.mjs` (MCP aracı: `heal_report`).

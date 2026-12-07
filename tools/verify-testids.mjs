@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { flowDir, healDir, parseArgs, recordObstacle } from './lib.mjs';
+import { flowDir, healDir, journal, parseArgs, recordObstacle } from './lib.mjs';
 
 const { options } = parseArgs();
 const planFile = path.resolve(options.plan ?? path.join(flowDir, 'testid-plan.json'));
@@ -39,6 +39,7 @@ const expected = plan.items
   .map(item => ({ id: item.existing ?? item.proposed, item }));
 const missing = expected.filter(({ id }) => !inDom.has(id));
 
+journal({ tool: 'verify', page: plan.page, expected: expected.length, found: expected.length - missing.length, missing: missing.map(({ id }) => id).slice(0, 6) });
 console.log(`Sayfa: ${plan.page} | döküm: ${snapshotFiles.length} | beklenen id: ${expected.length} | DOM'da bulunan: ${expected.length - missing.length}`);
 if (missing.length === 0) {
   console.log('Tüm test-id\'ler DOM\'da görüldü.');

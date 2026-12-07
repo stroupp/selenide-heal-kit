@@ -49,3 +49,4 @@ kayıt düş ve dur.
 ## Bitince
 
 Kısa bir özet ver: hangi kontroller geçti, hangi uyarılar kaldı, MCP çalışıyor mu, ilk koşunun sonucu.
+Sonra durum raporunu üret ve göster: `heal_report` aracı (terminalde `node tools/rapor.mjs`).

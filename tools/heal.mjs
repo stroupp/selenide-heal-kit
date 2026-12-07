@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ensureDir, healDir, loadEnv, parseArgs, recordObstacle, testsRoot } from './lib.mjs';
+import { ensureDir, healDir, journal, loadEnv, parseArgs, recordObstacle, testsRoot } from './lib.mjs';
 
 loadEnv();
 const { options, rest } = parseArgs();
@@ -62,8 +62,12 @@ const originals = new Map(); // file -> content before the first patch
 const patches = [];
 let status = 'failed';
 let lastOutput = '';
+let runCount = 0;
+let llmCalls = 0;
+let llmUseful = 0;
 
 for (let run = 1; run <= maxRuns; run++) {
+  runCount = run;
   rmSync(healDir, { recursive: true, force: true }); // never heal from a stale snapshot
   const result = runTests();
   lastOutput = result.output;
@@ -183,6 +187,16 @@ writeFileSync(path.join(healDir, 'heal-report.md'), `# Heal raporu\n${log.join('
 if (status !== 'passed' && status !== 'proposed') {
   recordObstacle({ step: '6-7 (koş ve onar)', kind: status, command: commandLine, detail: failureExcerpt(lastOutput) });
 }
+journal({
+  tool: 'heal',
+  tags: typeof options.tags === 'string' ? options.tags : 'hepsi',
+  apply,
+  status,
+  runs: runCount,
+  healed: status === 'passed' ? patches.map(patch => `${patch.from}>${patch.to}`) : [],
+  llmCalls,
+  llmUseful
+});
 process.exitCode = status === 'passed' ? 0 : 1;
 
 function runTests() {
@@ -330,6 +344,7 @@ function describe(node) {
 }
 
 async function askLlm(failure, ranked, source, snippet) {
+  llmCalls++;
   const lines = source.split('\n');
   const context = lines.slice(Math.max(0, failure.line - 8), failure.line + 4).join('\n');
   const allowed = ranked.slice(0, 15).map(({ testId, tag, type, label, placeholder, text, shadowPath }) => ({ testId, tag, type, label, placeholder, text, shadowPath }));
@@ -364,10 +379,12 @@ async function askLlm(failure, ranked, source, snippet) {
     const answer = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1));
     if (allowed.some(c => c.testId === answer.testId)) {
       say(`LLM gerekçesi: ${answer.reason}`);
+      llmUseful++;
       return { testId: answer.testId, by: 'LLM, sayfadaki adaylar arasından' };
     }
     if (snippet?.refs.has(answer.ref)) {
       say(`LLM gerekçesi: ${answer.reason}`);
+      llmUseful++;
       return { unlabelled: describe(snippet.refs.get(answer.ref)), suggestedTestId: failure.testId };
     }
     say(`LLM geçerli bir aday seçmedi (testId: ${JSON.stringify(answer.testId)}, ref: ${JSON.stringify(answer.ref)}).`);

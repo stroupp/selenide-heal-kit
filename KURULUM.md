@@ -113,3 +113,26 @@ MCP sunucusu yalnızca `tools/` altındaki betikleri çalıştırır; ağa çık
 2. Sonra Copilot sohbetinde bir React sayfası açıkken `/sayfa-testi-yaz` yazın.
 
 Çözülemeyen her sorun `engeller.md` dosyasına yazılır.
+
+## 6. Durumu dışarı aktarma (fotoğraf için rapor)
+
+Betikler yaptıkları her işi `heal-gunluk.jsonl` dosyasına yazar (git'e girmez). Bu günlükten tek
+ekranlık bir durum raporu üretilir:
+
+```
+node tools/rapor.mjs
+```
+
+Rapor şunları gösterir: ortam kontrolünün sonucu, her adımın kaç kez çalışıp kaç kez iyi bittiği,
+koş-ve-onar sonuçlarının dağılımı, onarılan locator'lar, son engeller (`E01`, `E02`...), notlarınız
+ve son olaylar.
+
+- **Fotoğraf için:** `target/rapor.html` dosyasını tarayıcıda açın; yazı büyük ve siyah-beyazdır.
+  Rapor birden fazla sayfaysa her sayfa ekranı tam doldurur, sayfa sayfa çekin.
+- **Tek bir engelin ayrıntısı:** `node tools/rapor.mjs --engel E03`
+- **Kendi notunuz:** `node tools/rapor.mjs --not "giriş adımı OTP istiyor"`
+- **Yeni dönem:** `node tools/rapor.mjs --sifirla` günlüğü arşivleyip sıfırdan başlatır.
+
+Rapor düz ASCII'dir (Türkçe harfler sadeleştirilir) ve kaynak kod, sunucu adı, dosya yolu ya da alan
+değeri içermez; yine de dışarı çıkarmadan önce okuyun ve kurumunuzun kurallarına uyun. Raporun ilk
+satırındaki `kit` sürümü, hangi betik sürümünün kullanıldığını gösterir.

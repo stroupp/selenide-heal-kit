@@ -11,7 +11,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ensureDir, flowDir, loadEnv, parseArgs, recordObstacle } from './lib.mjs';
+import { ensureDir, flowDir, journal, loadEnv, parseArgs, recordObstacle } from './lib.mjs';
 
 loadEnv();
 const TEST_ID = 'data-test-id';
@@ -68,6 +68,7 @@ function audit() {
   console.log('');
   console.log(`Önerilen mod: ${mode}${mode === 'id-hazir' ? ' (test-id adımlarını atla, doğrudan test üret)' : ' (önerilen id\'leri gözden geçir, onaylat, sonra --apply)'}`);
   console.log(`Plan: ${path.relative(process.cwd(), planFile)}`);
+  journal({ tool: 'audit', page, files: files.length, ...summary, unnamed: items.filter(item => /ad çıkarılamadı/.test(item.note ?? '')).length, mode });
 }
 
 function applyPlan() {
@@ -101,6 +102,7 @@ function applyPlan() {
 
   writeFileSync(planFile, `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
   const skipped = plan.items.filter(item => !item.existing && !item.applied);
+  journal({ tool: 'apply', page: plan.page, inserted, skipped: skipped.length });
   console.log(`\n${inserted} test-id eklendi.`);
   if (skipped.length > 0) {
     console.log(`${skipped.length} eleman eklenmedi (apply: false): ${skipped.map(item => `${item.file}:${item.line}`).join(', ')}`);

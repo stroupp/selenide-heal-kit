@@ -69,6 +69,19 @@ const TOOLS = [
     },
     required: ['step', 'kind', 'detail'],
     command: input => ['obstacle.mjs', '--step', input.step, '--kind', input.kind, '--detail', input.detail, ...(input.tried ? ['--tried', input.tried] : [])]
+  },
+  {
+    name: 'heal_report',
+    description: 'Print the status report built from the journal: environment, how often each flow step ran and succeeded, healing outcomes, and the latest obstacles (E01, E02...). Pass an obstacle id to see that obstacle in full. Call it at the end of a flow and show the output to the user.',
+    properties: { obstacle: text('Obstacle id such as "E03" to show one obstacle in full. Omit for the summary.') },
+    command: input => ['rapor.mjs', ...(input.obstacle ? ['--engel', input.obstacle] : [])]
+  },
+  {
+    name: 'heal_note',
+    description: 'Add a short note to the journal: a decision, something the user said about the environment, or a step that was done by hand. Notes appear in the status report. No source code, hosts or personal data.',
+    properties: { text: text('The note, one or two sentences.') },
+    required: ['text'],
+    command: input => ['rapor.mjs', '--not', input.text]
   }
 ];
 

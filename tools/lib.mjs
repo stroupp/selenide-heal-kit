@@ -107,20 +107,60 @@ export function recordObstacle({ step, kind, command, detail, tried }) {
     ].join('\n'), 'utf8');
   }
 
+  const cleanDetail = sanitize(detail ?? '').trim();
+  const id = `E${String((readFileSync(obstacleFile, 'utf8').match(/^## /gm) ?? []).length + 1).padStart(2, '0')}`;
+  journal({ tool: 'engel', id, step: String(step), kind, gist: gistOf(cleanDetail), tried: tried ? sanitize(tried).slice(0, 120) : undefined });
+
   const record = [
     '',
-    `## ${new Date().toISOString().slice(0, 16).replace('T', ' ')} | adım: ${step} | sınıf: ${kind}`,
+    `## ${id} | ${stamp()} | adım: ${step} | sınıf: ${kind}`,
     '',
     command ? `- Komut: \`${sanitize(command)}\`` : undefined,
     `- Sürümler: ${versions()}`,
     tried ? `- Denenen: ${sanitize(tried)}` : undefined,
     '',
     '```',
-    sanitize(detail ?? '').trim().split(/\r?\n/).slice(-30).join('\n'),
+    cleanDetail.split(/\r?\n/).slice(0, 30).join('\n'),
     '```',
     ''
   ].filter(line => line !== undefined).join('\n');
 
   appendFileSync(obstacleFile, record, 'utf8');
-  console.log(`Engel kaydı eklendi: engeller.md (adım ${step}, ${kind})`);
+  console.log(`Engel kaydı eklendi: engeller.md (${id}, adım ${step}, ${kind})`);
+  return id;
+}
+
+/** Version of this kit. Shown in every report so it is clear which scripts produced it. */
+export const KIT_VERSION = '0.2.0';
+export const journalFile = path.join(testsRoot, 'heal-gunluk.jsonl');
+
+/** Local time as "2026-12-07 14:31". */
+export function stamp(date = new Date()) {
+  const pad = number => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/**
+ * Appends one line to heal-gunluk.jsonl. Every script records what it did and how it ended, so
+ * tools/rapor.mjs can show what works and what does not on this machine. Values are sanitized.
+ */
+export function journal(event) {
+  try {
+    const clean = JSON.parse(sanitize(JSON.stringify(event)));
+    appendFileSync(journalFile, `${JSON.stringify({ t: stamp(), ...clean })}\n`, 'utf8');
+  } catch {
+    // The journal must never break the tool that writes to it.
+  }
+}
+
+/** The one or two lines of an error text that say what went wrong and where. */
+export function gistOf(detail) {
+  const lines = detail.split(/\r?\n/).map(line => line.replace(/^\[ERROR\]\s*/, '').trim()).filter(Boolean);
+  const index = lines.findIndex(line => /cannot find symbol|Element (not found|should)|Undefined|Ambiguous|ERR_[A-Z_]+|Could not|Unable to|not recognized|Exception|Timeout/i.test(line));
+  let cause = lines[Math.max(index, 0)] ?? '';
+  if (cause.endsWith(':') && lines[index + 1]) cause += ` ${lines[index + 1]}`; // the message is on the next line
+  const frame = /([A-Z]\w+\.(?:java|feature)):\[?(\d+)/.exec(detail);
+  const symbol = lines.find(line => /^symbol:/.test(line));
+  return [frame ? `${frame[1]}:${frame[2]}` : undefined, cause.replace(/<proje>\S*\s*/g, '').slice(0, 110), symbol]
+    .filter(Boolean).join(' | ').slice(0, 170);
 }
