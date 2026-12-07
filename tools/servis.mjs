@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
 import { chat, llmConfigured } from './llm.mjs';
-import { describe, filterAnswer, noteValue, sealed } from './kisisel.mjs';
+import { describe, filterAnswer, learnedNote, learnPersonal, noteValue, sealed } from './kisisel.mjs';
 
 loadEnv();
 startRun('servis');
@@ -33,9 +33,13 @@ const rawFile = path.join(store, 'servis-cagrilari.jsonl');
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
-if (options.kaydet) record();
+if (options.kaydet) await record();
 else if (typeof options.sor === 'string') await ask(options.sor);
-else if (options.profil) print(profile(load()));
+else if (options.profil) {
+  const calls = load();
+  const scanned = await scan(calls);
+  print(profile(calls), scanned);
+}
 else {
   console.error('Kullanım: node tools/servis.mjs --kaydet --etiket @sayfa | --profil [--uc <adres parçası>] | --sor "<soru>" [--uc <adres parçası>]');
   process.exit(2);
@@ -43,7 +47,19 @@ else {
 
 // ---------- record ----------
 
-function record() {
+/** Lets the local model look for personal data fields the rules missed, before anything is shown. */
+function scan(calls) {
+  const fields = new Map();
+  const visit = (value, at) => {
+    if (Array.isArray(value)) value.forEach(item => visit(item, `${at}[]`));
+    else if (value && typeof value === 'object') for (const [name, child] of Object.entries(value)) visit(child, at ? `${at}.${name}` : name);
+    else if (value !== null && at) fields.set(at, [...(fields.get(at) ?? []), value]);
+  };
+  for (const call of calls) if (call.json !== undefined) visit(call.json, '');
+  return learnPersonal([...fields.entries()].map(([path, values]) => ({ path, values })));
+}
+
+async function record() {
   if (typeof options.etiket !== 'string') {
     console.error('Kullanım: node tools/servis.mjs --kaydet --etiket @sayfa');
     process.exit(2);
@@ -60,9 +76,10 @@ function record() {
     process.exit(1);
   }
   const calls = load();
+  const scanned = await scan(calls);
   const profiled = profile(calls);
   console.log(`KAYIT: ${calls.length} çağrı, ${profiled.length} farklı uç (test koşusu ${result.status === 0 ? 'geçti' : 'düştü; kaydedilen çağrılar yine de kullanılabilir'})`);
-  print(profiled);
+  print(profiled, scanned);
   journal({ tool: 'servis', action: 'kaydet', status: 'ok', calls: calls.length, endpoints: profiled.length, exit: result.status });
 }
 
@@ -133,7 +150,7 @@ function profile(calls) {
 }
 
 
-function print(endpoints) {
+function print(endpoints, scanned) {
   if (endpoints.length === 0) {
     console.log('Kayıtta servis çağrısı yok (ya da --uc ile verilen adres parçası hiçbirine uymuyor).');
     return;
@@ -146,6 +163,8 @@ function print(endpoints) {
       console.log(`  ${field.path.padEnd(width)}  ${field.type.padEnd(12)} ${field.text}`);
     }
   }
+  const note = scanned && learnedNote(scanned);
+  if (note) console.log(`\n${note}`);
   console.log('\nTest kodunda: ServiceCalls.last("<adres parçası>").json() o anki cevabı verir; ekranı sabit değerle değil bu cevapla karşılaştırın.');
 }
 
@@ -179,6 +198,7 @@ async function ask(question) {
     process.exit(2);
   }
   const calls = load().filter(call => call.json !== undefined);
+  await scan(calls);
   if (calls.length === 0) {
     console.error('Kayıtta JSON cevabı olan çağrı yok.');
     process.exit(1);

@@ -573,6 +573,19 @@ aralığını, kaç satırda boş olduğunu verir. Kişisel veri kolonları serv
 gizlenir (ad, telefon, e-posta, IBAN, adres, kimlik no, kart no); *gizlenecek alanlar* ve *her zaman
 görünecek alanlar* listeleri kolon adları için de geçerlidir.
 
+**Kişisel veriyi yerel model de arar.** *Veriyi yerel LLM yorumlasın* alanı `evet` ise, servis ya da
+tablo profili gösterilmeden önce yerel modele kuralların gizlemediği alanların adı ve üçer örnek değeri
+verilir; model kişisel veri taşıyanları (kişi adı, anne/baba adı, telefon, e-posta, IBAN, adres, kimlik
+no, vergi no, kart no, doğum tarihi) işaretler ve bunlar da gizlenir. Böylece adı bir şey söylemeyen
+kısaltılmış kolonlar da yakalanır. Ayrıntılar:
+
+- Model yalnızca gizleyebilir; kuralların gizlediği bir alanı açamaz. Kod, tip, durum gibi adı öyle
+  biten alanlar modele sorulmaz.
+- Karar alan başına bir kez verilir ve hatırlanır (proje klasörünün dışında, yalnızca alan adları).
+- Profilde modelin gizlediği alan `GİZLİ (yerel model: telefon; ...)` diye görünür ve altta bir satırda
+  sayılır. Model yanılmışsa alanın adını *her zaman görünecek alanlar* listesine yazın.
+- Model cevap vermezse profil yerleşik kurallarla gösterilir ve bu bir notla belirtilir.
+
 **Yerel modele soru** (Copilot aracı: `heal_db_ask`) için ayrıca *Veriyi yerel LLM yorumlasın* alanı
 `evet` olmalıdır. Yerel model örnek satırları okur ("DURUM B olan kayıtlarda hangi kolonlar dolu?");
 Copilot'a yalnızca cevabı gider ve gizli kolonların değerleri cevaptan çıkarılır. Satırlar ve modelin

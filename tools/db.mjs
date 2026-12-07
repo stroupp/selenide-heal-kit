@@ -27,7 +27,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, filterAnswer, noteValue, sealed } from './kisisel.mjs';
+import { describe, filterAnswer, learnedNote, learnPersonal, noteValue, sealed } from './kisisel.mjs';
 import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
 import { chat, llmConfigured } from './llm.mjs';
 
@@ -47,7 +47,7 @@ if (process.env.HEAL_TNS_FILE && existsSync(process.env.HEAL_TNS_FILE) && statSy
 const directMode = !settings.db.gatewayClass && Boolean(process.env.HEAL_TNS_FILE || process.env.HEAL_DB_JDBC_URL);
 
 if (typeof options.sor === 'string') await tableAsk(options.sor);
-else if (options.profil) tableProfile();
+else if (options.profil) await tableProfile();
 else if (options.baglanti) connections();
 else if (options.durum) status();
 else if (options.kaynaklar) sources();
@@ -171,7 +171,7 @@ function print(tables) {
 // ---------- sample rows: column profile and questions to the local model ----------
 
 /** Reads the first rows of the table named on the command line. Exits with a message when it may not or cannot. */
-function sampleRows(limit) {
+async function sampleRows(limit) {
   if (settings.db.readRows !== true) {
     console.error('Tablolardan örnek kayıt okumak kapalı. Açmak için panelde "Tablolardan örnek kayıt okunsun" alanına evet yazın '
       + '(heal.config.json: db.readRows). Kit ilk satırları okur; asistana yalnızca kişisel verisi çıkarılmış kolon profili ya da yerel modelin süzülmüş cevabı gösterilir.');
@@ -211,6 +211,8 @@ function sampleRows(limit) {
     process.exit(0);
   }
   // Each column described the same way a field of a service answer is; the table name is the parent of the column.
+  // The local model, when allowed, first looks for personal data columns the rules missed.
+  const scanned = await learnPersonal(data.columns.map((columnName, index) => ({ path: `${table}.${columnName}`, values: data.rows.map(row => row[index]) })));
   const columns = data.columns.map((columnName, index) => {
     const field = { types: new Set(), values: [], sizes: [] };
     for (const row of data.rows) {
@@ -220,12 +222,12 @@ function sampleRows(limit) {
     }
     return { name: columnName, filled: field.values.length, ...describe(`${table}.${columnName}`, field) };
   });
-  return { name, table, filter, data, columns };
+  return { name, table, filter, data, columns, scanned };
 }
 
-function tableProfile() {
+async function tableProfile() {
   const limit = Math.max(1, Math.min(500, Number(options.satir) || 200));
-  const sample = sampleRows(limit);
+  const sample = await sampleRows(limit);
   const total = sample.data.rows.length;
   console.log(`TABLO PROFİLİ ${sample.name} (${total === limit ? `ilk ${total} satır` : `${total} satır`}${sample.filter ? `, koşul: ${sample.filter}` : ''}; satırlar gösterilmez, kişisel veri kolonları gizlidir)`);
   const width = Math.min(34, Math.max(...sample.columns.map(column => column.name.length)));
@@ -233,6 +235,8 @@ function tableProfile() {
     const empty = total - column.filled;
     console.log(`  ${column.name.padEnd(width)}  ${column.type.padEnd(20)} ${column.filled === 0 ? 'hep boş' : column.text}${empty > 0 && column.filled > 0 ? `   (${empty} satırda boş)` : ''}`);
   }
+  const note = learnedNote(sample.scanned);
+  if (note) console.log(`\n${note}`);
   console.log('\nBu bir örnektir: tablonun tamamı değil. Kolonların birlikte nasıl dolduğunu sormak için: --sor "<soru>" (yerel model okur).');
   journal({ tool: 'db', action: 'profil', status: 'ok', rows: total, columns: sample.columns.length, hidden: sample.columns.filter(column => column.hidden).length, filtered: Boolean(sample.filter) });
 }
@@ -246,7 +250,7 @@ async function tableAsk(question) {
     console.error('Yerel LLM adresi tanımlı değil (panel: Yerel LLM adresi).');
     process.exit(2);
   }
-  const sample = sampleRows(Math.max(1, Math.min(500, Number(options.satir) || 100)));
+  const sample = await sampleRows(Math.max(1, Math.min(500, Number(options.satir) || 100)));
   // As many rows as fit the character budget, one JSON array per line under a header line.
   const budget = Number(settings.service.llmChars) || 12000;
   const lines = [JSON.stringify(sample.data.columns)];
