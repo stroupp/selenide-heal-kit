@@ -13,11 +13,12 @@
 // Code goes to the local model only (HEAL_LLM_ENDPOINT); it is not written to the run log.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config, journal, loadEnv, parseArgs, startRun } from './lib.mjs';
+import { createHash } from 'node:crypto';
+import { config, journal, loadEnv, parseArgs, startRun, testsRoot } from './lib.mjs';
 import { chat, llmConfigured, parseAnswer } from './llm.mjs';
 
 loadEnv();
@@ -34,6 +35,29 @@ if (!llmConfigured()) {
   console.error('Yerel LLM adresi tanımlı değil (panel: Yerel LLM adresi). Taslak kuralları yerel model çıkarır; onsuz /is-kurallari-cikar adımlarını elle izleyin.');
   process.exit(2);
 }
+
+// ---------- a draft made a short while ago is reused ----------
+// The panel's "Sayfa için başlat" makes the draft before the assistant asks for it; the local model
+// should not read the same code twice. --taze makes a new one.
+
+const draftFile = path.join(os.tmpdir(), `heal-kit-${createHash('sha1').update(testsRoot).digest('hex').slice(0, 10)}`,
+  `taslak-${createHash('sha1').update(`${options.entry}|${typeof options.uc === 'string' ? options.uc : ''}`).digest('hex').slice(0, 12)}.txt`);
+const DRAFT_HOURS = 3;
+if (!options.taze && existsSync(draftFile)) {
+  const minutes = Math.round((Date.now() - statSync(draftFile).mtimeMs) / 60000);
+  if (minutes < DRAFT_HOURS * 60) {
+    console.log(`(${minutes} dakika önce çıkarılan taslak; kod o zamandan beri değiştiyse yeniden çıkarın: --taze)`);
+    console.log(readFileSync(draftFile, 'utf8').trimEnd());
+    journal({ tool: 'kural', reused: true });
+    process.exit(0);
+  }
+}
+const printed = [];
+const plainLog = console.log;
+console.log = (...parts) => {
+  printed.push(parts.join(' '));
+  plainLog(...parts);
+};
 
 // ---------- the map ----------
 
@@ -197,4 +221,8 @@ if (!wanted) {
 
 console.log(`\nToplam ${total} taslak kural, ${sent} istek.${dropped ? ` Kaynağı gösterilen satırlarda olmayan ${dropped} kural atıldı.` : ''}${failed ? ` ${failed} istekte yerel model kullanılabilir cevap vermedi; o parçaları elle okuyun.` : ''}`);
 console.log('Not: bu bir taslaktır. Kural tablosuna yazmadan önce her kuralın kaynağındaki satırı açıp doğrulayın; eşleşmeyen çağrıları ve katmanlar arası çelişkileri ayrıca kontrol edin.');
+if (total > 0) {
+  mkdirSync(path.dirname(draftFile), { recursive: true });
+  writeFileSync(draftFile, `${printed.join('\n')}\n`, 'utf8');
+}
 journal({ tool: 'kural', chains: chains.length, requests: sent, rules: total, dropped, failed });

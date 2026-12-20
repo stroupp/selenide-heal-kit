@@ -5,7 +5,9 @@ description: Bir sayfanın iş kurallarını UI, BFF ve BE kodundan çıkarır v
 
 # İş kurallarını çıkar
 
-Girdi: sayfanın adı ya da bileşen dosyası. UI klasörü (`HEAL_UI_ROOT`) ve varsa BFF ile BE klasörleri
+Girdi: sayfanın adı ya da bileşen dosyası. Komut panelden geldiyse adın yanında `giriş dosyası: ...`,
+`kayıt alındı (...)` ve `taslak hazır` notları olabilir: giriş dosyasını oradan al; kayıt alındıysa
+`heal_service_record` çağırma, doğrudan `heal_service_profile` ve `heal_page_profile` ile oku. UI klasörü (`HEAL_UI_ROOT`) ve varsa BFF ile BE klasörleri
 (`HEAL_BFF_ROOT`, `HEAL_BE_ROOT`) ya da depo adresleri (`HEAL_BFF_REPO`, `HEAL_BE_REPO`) panelde tanımlı
 olmalı. Depo adresi verildiyse kodu kit kendisi çeker ve kod **çalışma alanının dışındadır**: BFF ve BE
 dosyalarını kendi dosya araçlarınla değil `heal_code_read` ile oku, `heal_code_search` ile ara.
@@ -34,6 +36,8 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    eksiğini tamamlamak içindir, yeniden baştan çıkarmak için değil.
    - Her taslak kuralın kaynak satırını aç (BFF/BE çalışma alanında değilse `heal_code_read`
      `layer`, `file`, `lines` ile). Kod kuralı gerçekten söylüyorsa tabloya al; söylemiyorsa at.
+   - Araç "N dakika önce çıkarılan taslak" diye başlıyorsa taslak panelden önceden hazırlanmıştır;
+     onu kullan, yeniden çıkartma.
    - Araç "yerel LLM adresi tanımlı değil" derse ya da istekler cevapsız kaldıysa taslaksız devam et.
 2. **Haritayı çıkar.** `heal_layer_map` aracını sayfanın giriş dosyasıyla çağır
    (terminal: `node tools/uc-haritasi.mjs --entry <sayfa dosyası>`). Çıktı her servis çağrısı için

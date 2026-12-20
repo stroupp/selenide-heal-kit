@@ -60,6 +60,8 @@ const CONFIG_FIELDS = [
 ];
 
 const ACTIONS = {
+  check: { label: 'Hepsini kontrol et', script: 'kontrol.mjs', args: [] },
+  sync: { label: 'Kit dosyalarını güncelle', sync: true },
   doctor: { label: 'Ortamı kontrol et', script: 'doctor.mjs', args: [] },
   llmTest: { label: 'LLM\'i dene', script: 'llm-test.mjs', args: [] },
   profile: { label: 'Proje profili', script: 'profil.mjs', args: [] },
@@ -121,6 +123,17 @@ function activate(context) {
   status.command = 'healKit.openPanel';
   status.show();
   context.subscriptions.push(status);
+
+  // After an extension update the project still has the old kit files: offer to write the new ones.
+  const root = kitRoot();
+  if (root && kitOutdated(root)) {
+    vscode.window.showInformationMessage(`Heal Kit: eklenti kit ${bundleInfo().version} taşıyor, projede ${kitVersion(root) ?? 'eski sürüm'} var.`, 'Kit dosyalarını güncelle').then(answer => {
+      if (answer) {
+        openPanel(context);
+        syncKit();
+      }
+    });
+  }
 
   output.appendLine(`Heal Kit etkin. kit: ${kitRoot() ?? 'bulunamadı'} | MCP: ${mcpState}`);
   recordEvent('aktif', `vscode ${vscode.version} mcp=${/^kayıtlı/.test(mcpState) ? 'eklenti' : 'yok'}`);
@@ -292,7 +305,7 @@ function tnsAliases(file) {
 
 function readState() {
   const root = kitRoot();
-  if (!root) return { root: null, mcp: mcpState };
+  if (!root) return { root: null, mcp: mcpState, bundle: bundleInfo()?.version, folder: vscode.workspace.workspaceFolders?.[0] ? path.basename(vscode.workspace.workspaceFolders[0].uri.fsPath) : undefined };
   const env = readEnv(root);
   const config = readConfig(root);
   let mcpJson = false;
@@ -307,6 +320,8 @@ function readState() {
     extensionVersion,
     tns: tnsAliases(env.HEAL_TNS_FILE),
     update: availableUpdate(root)?.version.join('.'),
+    bundle: bundleInfo()?.version,
+    kitOutdated: kitOutdated(root),
     mcp: mcpState,
     mcpJson,
     env: ENV_FIELDS.map(field => ({ ...field, value: field.secret ? '' : env[field.key] ?? '', stored: Boolean(env[field.key]) })),
@@ -426,23 +441,256 @@ async function updateExtension() {
   if (answer) vscode.commands.executeCommand('workbench.action.reloadWindow');
 }
 
+// ---------- kit files carried by the extension ----------
+
+const bundleDir = path.join(__dirname, 'kit');
+const BUNDLED_PACKAGES = { support: 'com.example.microui.support', hooks: 'com.example.microui.hooks' };
+
+/** What this extension carries: { version, files } or undefined for a package built without the kit. */
+function bundleInfo() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(bundleDir, 'kit.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the extension carries a newer kit than the project has. */
+function kitOutdated(root) {
+  const bundled = bundleInfo()?.version;
+  const installed = kitVersion(root);
+  return Boolean(bundled && (!installed || newer(bundled.split('.').map(Number), installed.split('.').map(Number))));
+}
+
+function findFile(dir, name, depth = 0) {
+  if (depth > 12 || !fs.existsSync(dir)) return undefined;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name === name) return path.join(dir, entry.name);
+  }
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && !['target', 'node_modules', 'build', '.git'].includes(entry.name)) {
+      const found = findFile(path.join(dir, entry.name), name, depth + 1);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+function packageOf(file) {
+  try {
+    return /^\s*package\s+([\w.]+)\s*;/m.exec(fs.readFileSync(file, 'utf8'))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes the kit files this extension carries into the test project: tools/, .github/, the guides, and
+ * the three Java helpers where they already are, with their package lines kept. A file that differs is
+ * saved under target/heal/yedek/ first. heal.env and an existing heal.config.json are never touched.
+ * Returns lines for the user.
+ */
+function installKit(root) {
+  const info = bundleInfo();
+  if (!info) return { ok: false, lines: ['Bu eklenti paketi kit dosyalarını taşımıyor. Güncel heal-kit .vsix dosyasını kurun.'] };
+  const before = kitVersion(root);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const backupDir = path.join(root, 'target', 'heal', 'yedek', stamp);
+  let written = 0;
+  let same = 0;
+  let backups = 0;
+  const lines = [];
+  const put = (target, content) => {
+    const old = fs.existsSync(target) ? fs.readFileSync(target) : undefined;
+    const normal = buffer => buffer.toString('utf8').replace(/\r\n/g, '\n');
+    if (old && normal(old) === normal(content)) {
+      same++;
+      return false;
+    }
+    if (old) {
+      const backup = path.join(backupDir, path.relative(root, target));
+      fs.mkdirSync(path.dirname(backup), { recursive: true });
+      fs.writeFileSync(backup, old);
+      backups++;
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+    written++;
+    return true;
+  };
+
+  // The fingerprints of the kit files as they were released for the version now in the project.
+  let released = {};
+  try {
+    released = JSON.parse(fs.readFileSync(path.join(root, 'tools', 'manifest.json'), 'utf8')).files ?? {};
+  } catch {
+    // no manifest: nothing to compare with
+  }
+  for (const name of info.files) {
+    if (name.startsWith('java/')) continue;
+    const content = fs.readFileSync(path.join(bundleDir, name));
+    if (name === 'heal.config.default.json') {
+      if (!fs.existsSync(path.join(root, 'heal.config.json'))) put(path.join(root, 'heal.config.json'), content);
+      continue;
+    }
+    if (name === '.github/copilot-instructions.md' && mergedByUser(path.join(root, name), content, released[name])) {
+      // The project's own rules were merged into this file: it is not replaced.
+      const parked = path.join(root, 'target', 'heal', 'yeni', 'copilot-instructions.md');
+      fs.mkdirSync(path.dirname(parked), { recursive: true });
+      fs.writeFileSync(parked, content);
+      lines.push('  .github/copilot-instructions.md: DOKUNULMADI; içinde kendi kurallarınız var. Kit\'in yeni hâli: target/heal/yeni/copilot-instructions.md (kit bölümünü oradan güncelleyin)');
+      continue;
+    }
+    put(path.join(root, name), content);
+  }
+
+  // Java helpers go where the project already keeps them; the package names of the project win.
+  const digest = text => require('crypto').createHash('sha1').update(text.replace(/\r\n/g, '\n')).digest('hex');
+  const recordFile = path.join(root, 'tools', 'kurulum.json'); // what the kit wrote into the Java sources, by hash
+  let written0 = {};
+  try {
+    written0 = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  } catch {
+    // first install with this version
+  }
+  const writtenNow = {};
+  let javaRoot = 'src/test/java';
+  try {
+    javaRoot = JSON.parse(fs.readFileSync(path.join(root, 'heal.config.json'), 'utf8')).javaTestRoot || javaRoot;
+  } catch {
+    // default
+  }
+  const sources = path.join(root, javaRoot);
+  const existing = name => findFile(sources, name);
+  const shell = existing('Shell.java');
+  const hooks = existing('FailureHooks.java');
+  const packages = { support: shell && packageOf(shell), hooks: hooks && packageOf(hooks) };
+  const loose = [];
+  for (const name of info.files.filter(file => file.startsWith('java/'))) {
+    const base = path.basename(name);
+    const target = existing(base) ?? (base === 'ServiceCalls.java' && hooks ? path.join(path.dirname(hooks), base) : undefined);
+    let content = fs.readFileSync(path.join(bundleDir, name), 'utf8');
+    for (const [key, bundled] of Object.entries(BUNDLED_PACKAGES)) if (packages[key]) content = content.split(bundled).join(packages[key]);
+    if (!target) {
+      // Nothing to go by: left beside the project for the user to place.
+      const parked = path.join(root, 'target', 'heal', 'java', base);
+      fs.mkdirSync(path.dirname(parked), { recursive: true });
+      fs.writeFileSync(parked, content);
+      loose.push(base);
+      continue;
+    }
+    const own = (fs.existsSync(target) && packageOf(target)) || packages.hooks;
+    if (own) content = content.replace(/^(\s*package\s+)[\w.]+(\s*;)/m, `$1${own}$2`);
+    const where = path.relative(root, target).replace(/\\/g, '/');
+    const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : undefined;
+    // Shell.java and FailureHooks.java are often adapted to the project. They are replaced only when
+    // they still are what the kit wrote last time; otherwise the new version is left beside the project.
+    const adapted = current !== undefined && base !== 'ServiceCalls.java' && digest(current) !== digest(content) && written0[where] !== digest(current);
+    if (adapted) {
+      const parked = path.join(root, 'target', 'heal', 'java', base);
+      fs.mkdirSync(path.dirname(parked), { recursive: true });
+      fs.writeFileSync(parked, content);
+      lines.push(`  ${base}: DOKUNULMADI (${where}); sizdeki dosya kit'in yazdığından farklı. Yeni hâli: target/heal/java/${base} (gerekirse karşılaştırın)`);
+      continue;
+    }
+    const changed = put(target, Buffer.from(content, 'utf8'));
+    writtenNow[where] = digest(content);
+    lines.push(`  ${base}: ${changed ? 'güncellendi' : 'aynı'} (${where})`);
+  }
+  fs.writeFileSync(recordFile, `${JSON.stringify({ ...written0, ...writtenNow }, null, 1)}\n`, 'utf8');
+
+  lines.unshift(`Kit dosyaları: ${before ?? 'yok'} → ${info.version}. ${written} dosya yazıldı, ${same} dosya zaten günceldi.`);
+  if (backups) lines.push(`Değişen ${backups} dosyanın önceki hâli: target/heal/yedek/${stamp}/ (kendi düzenlemeniz varsa oradan bakın).`);
+  if (loose.length) {
+    lines.push(`Yerini bulamadığım Java dosyaları: ${loose.join(', ')}. target/heal/java/ altına bıraktım; test projesinin paketine taşıyın `
+      + '(Shell.java destek paketine; FailureHooks.java ve ServiceCalls.java Cucumber glue yolundaki hooks paketine) ve package satırını düzeltin.');
+  }
+  lines.push('heal.env ve heal.config.json dosyalarınıza dokunulmadı.');
+  return { ok: true, lines, version: info.version };
+}
+
+/** True when the file exists and is neither the new content nor the kit's file as released before. */
+function mergedByUser(file, content, releasedHashes) {
+  if (!fs.existsSync(file)) return false;
+  const lines = text => text.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trimEnd());
+  const current = lines(fs.readFileSync(file, 'utf8'));
+  if (current.join('\n') === lines(content.toString('utf8')).join('\n')) return false;
+  const hashes = current.map(line => require('crypto').createHash('sha256').update(line).digest('hex').slice(0, 5)).join('');
+  return hashes !== releasedHashes;
+}
+
+function syncKit(target) {
+  const root = target ?? kitRoot();
+  if (!root) return;
+  post({ type: 'start', label: 'Kit dosyalarını güncelle' });
+  let result;
+  try {
+    result = installKit(root);
+  } catch (error) {
+    result = { ok: false, lines: [`Dosyalar yazılamadı: ${error.message}`] };
+  }
+  post({ type: 'output', text: `${result.lines.join('\n')}\n` });
+  post({ type: 'done', code: result.ok ? 0 : 1 });
+  if (result.ok) recordEvent('kit-guncellendi', `kit ${result.version}`);
+  refresh();
+}
+
+// ---------- starting work on a page ----------
+
+/** Opens the assistant's chat with the prompt ready; the prompt is also on the clipboard in case that fails. */
+async function openChat(prompt) {
+  await vscode.env.clipboard.writeText(prompt);
+  try {
+    await vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt, isPartialQuery: true });
+    post({ type: 'output', text: '\nCopilot sohbeti hazır komutla açıldı: Agent modunda olduğunu kontrol edip Enter\'a basın. (Komut panoda da duruyor.)\n' });
+  } catch {
+    post({ type: 'output', text: '\nSohbet kendiliğinden açılamadı. Komut panoya kopyalandı: Copilot sohbetini Agent modunda açıp yapıştırın.\n' });
+  }
+}
+
+function startPage(message) {
+  const page = String(message.page ?? '').trim();
+  if (!/^[\w-]+$/.test(page)) {
+    post({ type: 'output', text: '\nSayfa adı gerekli (harf, rakam, tire; örnek: limitler).\n' });
+    return;
+  }
+  const args = ['--sayfa', page];
+  if (String(message.tag ?? '').trim()) args.push('--etiket', String(message.tag).trim());
+  if (String(message.entry ?? '').trim()) args.push('--entry', String(message.entry).trim());
+  runScript(`Sayfa için başlat: ${page}`, 'basla.mjs', args, (code, text) => {
+    const prompt = /^HEAL-BASLA komut: (.+)$/m.exec(text)?.[1];
+    if (code === 0 && prompt) openChat(prompt);
+  });
+}
+
 let running;
 function runAction(id) {
-  const root = kitRoot();
   const action = ACTIONS[id];
   if (action?.update) {
     updateExtension();
     return;
   }
-  if (!root || !action) return;
+  if (action?.sync) {
+    syncKit();
+    return;
+  }
+  if (action) runScript(action.label, action.script, action.args);
+}
+
+function runScript(label, script, args, after) {
+  const root = kitRoot();
+  if (!root) return;
   if (running) {
     post({ type: 'output', text: '\n(önceki işlem sürüyor, bitmesini bekleyin)\n' });
     return;
   }
+  let collected = '';
+  const action = { label, script, args };
   post({ type: 'start', label: action.label });
   output.appendLine(`\n> ${action.label}`);
   running = cp.spawn(settings().get('nodePath') || 'node', [path.join(root, 'tools', action.script), ...action.args], { cwd: root, env: childEnv(root) });
   const forward = chunk => {
+    collected += String(chunk);
     output.append(String(chunk));
     post({ type: 'output', text: String(chunk) });
   };
@@ -455,6 +703,7 @@ function runAction(id) {
   running.on('close', code => {
     running = undefined;
     post({ type: 'done', code });
+    if (after) after(code, collected);
   });
 }
 
@@ -477,6 +726,12 @@ function openPanel(context) {
     if (message.type === 'ready') post({ type: 'state', state: readState() });
     else if (message.type === 'save') save(message);
     else if (message.type === 'run') runAction(message.id);
+    else if (message.type === 'start') startPage(message);
+    else if (message.type === 'installHere') {
+      // First install: the kit goes into the open folder.
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (folder) syncKit(folder);
+    }
     else if (message.type === 'open' && root) {
       const file = { config: 'heal.config.json', obstacles: 'engeller.md', setup: 'KURULUM.md' }[message.what];
       if (file && fs.existsSync(path.join(root, file))) vscode.window.showTextDocument(vscode.Uri.file(path.join(root, file)));
@@ -536,13 +791,24 @@ function html() {
   <h2>Proje ayarları (heal.config.json)</h2>
   <div class="grid" id="config"></div>
   <p><button id="save">Kaydet</button><button class="secondary" data-open="config">heal.config.json dosyasını aç</button><span id="saved"></span></p>
+  <h2>Sayfa için başlat</h2>
+  <div class="grid">
+    <label for="start-page">Sayfa adı</label><input type="text" id="start-page" placeholder="örnek: limitler" spellcheck="false">
+    <div class="hint">Kural tablosunun adı olur (is-kurallari/&lt;sayfa&gt;.md)</div>
+    <label for="start-tag">Senaryo etiketi</label><input type="text" id="start-tag" placeholder="boşsa @sayfa-adı aranır" spellcheck="false">
+    <div class="hint">Sayfanın smoke senaryosunun etiketi; koşulup servis cevapları ve ekranlar kaydedilir</div>
+    <label for="start-entry">Sayfanın giriş dosyası</label><input type="text" id="start-entry" placeholder="boşsa sayfa adından bulunur (örnek: src/pages/Limits/index.tsx)" spellcheck="false">
+    <div class="hint">UI projesinin köküne göre yol</div>
+  </div>
+  <p><button id="start">Başlat</button><span class="hint">Kaydı alır, yerel modele taslak kuralları çıkartır ve Copilot sohbetini hazır komutla açar.</span></p>
   <h2>Dene</h2>
   <div id="actions"></div>
   <p><button class="secondary" data-open="report">Raporu tarayıcıda aç (fotoğraf için)</button><button class="secondary" data-open="obstacles">engeller.md</button><button class="secondary" data-open="setup">KURULUM.md</button></p>
   <h2 id="outputTitle">Çıktı</h2>
   <pre id="output"></pre>
 </div>
-<p id="noRoot" hidden>Açık çalışma alanında kit bulunamadı (içinde <code>tools/mcp-server.mjs</code> olan klasör). <button id="pick">Kit klasörünü seç</button></p>
+<p id="noRoot" hidden>Açık çalışma alanında kit bulunamadı (içinde <code>tools/mcp-server.mjs</code> olan klasör). <button id="pick">Kit klasörünü seç</button><button id="installHere" class="secondary" hidden></button></p>
+<pre id="firstOutput" hidden></pre>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   const byId = id => document.getElementById(id);
@@ -635,12 +901,16 @@ function html() {
     byId('main').hidden = !state.root;
     if (!state.root) {
       byId('meta').textContent = 'MCP: ' + state.mcp;
+      const install = byId('installHere');
+      install.hidden = !(state.bundle && state.folder);
+      install.textContent = 'Kit ' + state.bundle + ' dosyalarını "' + state.folder + '" klasörüne kur';
       return;
     }
     byId('meta').innerHTML = '';
     const lines = [
       'Proje: ' + state.root + '  ·  kit ' + state.version + '  ·  eklenti ' + state.extensionVersion
-        + (state.update ? '  ·  YENİ SÜRÜM VAR: ' + state.update + ' ("Eklentiyi güncelle" düğmesine basın)' : ''),
+        + (state.update ? '  ·  YENİ SÜRÜM VAR: ' + state.update + ' ("Eklentiyi güncelle" düğmesine basın)' : '')
+        + (state.kitOutdated ? '  ·  PROJEDEKİ KİT DOSYALARI ESKİ: "Kit dosyalarını güncelle" düğmesine basın (eklenti ' + state.bundle + ' taşıyor)' : ''),
       'Copilot MCP: ' + state.mcp + (state.mcpJson && state.mcp.startsWith('kayıtlı') ? '  (.vscode/mcp.json da aynı sunucuyu tanımlıyor; ikisinden biri yeter)' : '')
     ];
     if (state.configError) lines.push('heal.config.json okunamadı: ' + state.configError);
@@ -671,6 +941,8 @@ function html() {
     if (target.dataset.run) vscode.postMessage({ type: 'run', id: target.dataset.run });
     if (target.dataset.open) vscode.postMessage({ type: 'open', what: target.dataset.open });
     if (target.id === 'pick') vscode.postMessage({ type: 'pickRoot' });
+    if (target.id === 'installHere') vscode.postMessage({ type: 'installHere' });
+    if (target.id === 'start') vscode.postMessage({ type: 'start', page: byId('start-page').value, tag: byId('start-tag').value, entry: byId('start-entry').value });
     if (target.id === 'save') {
       const env = {};
       for (const item of state.env) env[item.key] = { value: byId('env-' + item.key).value, clear: item.secret ? byId('clear-' + item.key).checked : false };
@@ -685,6 +957,7 @@ function html() {
     if (message.type === 'state') { state = message.state; render(); }
     if (message.type === 'saved') { byId('saved').textContent = message.text; }
     if (message.type === 'start') { byId('outputTitle').textContent = 'Çıktı: ' + message.label + ' (çalışıyor...)'; byId('output').textContent = ''; }
+    if (message.type === 'output' && byId('main').hidden) { byId('firstOutput').hidden = false; byId('firstOutput').textContent += message.text; }
     if (message.type === 'output') { byId('output').textContent += message.text; byId('output').scrollTop = byId('output').scrollHeight; }
     if (message.type === 'done') {
       byId('outputTitle').textContent = byId('outputTitle').textContent.replace(' (çalışıyor...)', '') + ' — çıkış kodu ' + message.code;
@@ -696,4 +969,4 @@ function html() {
 </body></html>`;
 }
 
-module.exports = { activate, deactivate, _test: { tnsAliases, html, save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };
+module.exports = { activate, deactivate, _test: { installKit, kitOutdated, bundleInfo, startPage, tnsAliases, html, save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };

@@ -3,6 +3,35 @@
 Bu rehber iki okuyucu için yazıldı: siz ve Copilot. VS Code sohbetinde `/kurulum` yazarsanız Copilot
 aşağıdaki adımları sırayla uygular; elle de izlenebilir.
 
+## Kısa yol: yalnızca eklenti dosyası
+
+Bankaya tek dosya taşımak yeter: `heal-kit-<sürüm>.vsix`. Eklenti kit dosyalarını içinde taşır.
+
+1. VS Code'da test projesini açın. Extensions görünümü > `...` > **Install from VSIX...** ile dosyayı kurun.
+2. Sağ alttaki **Heal Kit** yazısına tıklayıp paneli açın.
+   - Projede kit yoksa: **Kit dosyalarını "<klasör>" klasörüne kur** düğmesi.
+   - Projede eski kit varsa: **Kit dosyalarını güncelle** düğmesi (eklenti açılışta da sorar).
+3. Panelde alanları doldurup **Kaydet**, sonra **Hepsini kontrol et**.
+4. **Sayfa için başlat** bölümüne sayfa adını yazıp **Başlat**.
+
+"Kit dosyalarını güncelle" şunları yazar: `tools/`, `.github/`, `KURULUM.md`, `ayarla.cmd`,
+`heal.env.example`, ve Java yardımcıları. Şunlara dokunmaz: `heal.env`, mevcut `heal.config.json`,
+`run-tests.cmd`, `.gitignore`, `pom.xml`.
+
+Java yardımcıları için kural:
+
+| Dosya | Ne olur |
+|---|---|
+| `ServiceCalls.java` | Projede neredeyse orada güncellenir; yoksa `FailureHooks.java` dosyasının yanına konur. Paket satırı projenizinki olur. |
+| `Shell.java`, `FailureHooks.java` | Kit'in yazdığı hâldeyse güncellenir. Sizde farklıysa (uyarlanmışsa) **dokunulmaz**; yeni hâli `target/heal/java/` altına bırakılır. |
+| Hiçbiri projede yoksa | Üçü de `target/heal/java/` altına bırakılır; test paketinize bir kez elle taşırsınız. |
+
+Değişen her dosyanın önceki hâli `target/heal/yedek/<tarih>/` altında durur. `tools/` altında kendi
+düzenlemeniz varsa (bölüm 8) güncelleme onu ezer; yedekten bakıp yeniden uygulayın ya da ayarı
+`heal.config.json` üzerinden verin.
+
+Aşağıdaki "Taşınacak dosyalar" bölümü eklenti kurulamayan makineler ve elle kurulum içindir.
+
 ## Taşınacak dosyalar
 
 Test projesinin (Selenide + Cucumber, `pom.xml`'in olduğu klasör) köküne kopyalanır:
@@ -53,6 +82,17 @@ Copilot için kural: `heal.env` dosyasını açma, içeriğini okuma, sohbete ya
 Değer gerekiyorsa kullanıcıdan `ayarla.cmd` çalıştırmasını iste.
 
 ## 2. Ortamı kontrol edin
+
+```
+node tools/kontrol.mjs
+```
+
+Panelde: **Hepsini kontrol et**. Tek listede şunlara bakar ve eksik olan her satırın altına hangi alanın
+doldurulacağını yazar: Node, Java, Maven, tarayıcı, `pom.xml`, Java yardımcılarının güncelliği, yerel
+modelin cevap verip vermediği, BFF ve BE deposuna ulaşılıp ulaşılmadığı, her veri kaynağına bağlantı.
+Hiçbir şeyi değiştirmez. `[EKSİK]` düzeltilmesi gereken, `[UYARI]` ve `[BİLGİ]` isteğe bağlı olandır.
+
+Yalnızca temel ortam için:
 
 ```
 node tools/doctor.mjs
@@ -155,6 +195,27 @@ MCP sunucusu yalnızca `tools/` altındaki betikleri çalıştırır; ek paket i
 2. Sonra Copilot sohbetinde bir React sayfası açıkken `/sayfa-testi-yaz` yazın.
 
 Çözülemeyen her sorun `engeller.md` dosyasına yazılır.
+
+### Bir sayfaya başlamak: tek adım
+
+Panelde **Sayfa için başlat**: sayfa adını yazın, **Başlat** deyin. Terminalden:
+
+```
+node tools/basla.mjs --sayfa <ad> [--etiket @etiket] [--entry <sayfa dosyası>]
+```
+
+Sırayla şunları yapar; yapamadığı adımı nedenini yazıp atlar, gerisi sürer:
+
+1. Sayfanın giriş dosyasını UI projesinde sayfa adından bulur (aynı adda dosya, ya da aynı adda klasörün
+   `index` dosyası). Birden çok aday varsa listeler; birini "Sayfanın giriş dosyası" alanına yazarsınız.
+2. Senaryo etiketini `.feature` dosyalarında sayfa adından bulur (`@<ad>`).
+3. O senaryoyu koşar; servis cevaplarını ve ekranları kaydeder.
+4. Yerel modele taslak kuralları çıkartır. Taslak 3 saat saklanır; Copilot `heal_rules_draft` ile aynı
+   taslağı alır, yerel model kodu ikinci kez okumaz (`--taze` ya da aracın `refresh` girdisi yeniler).
+5. Copilot sohbetini hazır komutla açar (`/is-kurallari-cikar <ad> · ...`). Komut panoya da kopyalanır;
+   sohbet kendiliğinden açılmazsa Agent modunda yapıştırın.
+
+Size kalan: Enter'a basmak, çıkan kural tablosunu gözden geçirmek, sonra `/is-testi-yaz <ad>`.
 
 ## 6. Durumu dışarı aktarma (fotoğraf için rapor ve kayıtlar)
 
@@ -260,7 +321,8 @@ kodu dışarı çıkarmanız gerekmez:
   değişikliği geri alıp ayarı kullanırsınız.
 
 `Shell.java` ve `FailureHooks.java` projenize kopyalandığı ve paket adı değiştiği için manifest'te
-yoktur. Yeni kit sürümüne geçerken ikisini yeniden kopyalayın.
+yoktur. Yeni kit sürümüne geçerken paneldeki "Kit dosyalarını güncelle" düğmesi ikisini, sizde
+uyarlanmamışlarsa günceller.
 
 ## 9. Proje profili
 
@@ -475,6 +537,10 @@ hiçbir tabloya dokunmayan bir sorgu çalıştırır; birkaç saniye sürer, tes
 Kaldırıp yeniden kurmaya gerek yok. Yeni `.vsix` eskisinin üzerine kurulur; ayarlarınız `heal.env`
 ve `heal.config.json` dosyalarında durduğu için kaybolmaz. Üç yoldan biri:
 
+Eklenti güncellenince projedeki kit dosyaları eski kalır: pencere yeniden yüklendiğinde eklenti
+"Kit dosyalarını güncelle" diye sorar; panelin üst satırı da uyarır. Tek tıkla yazılır (en üstteki
+"Kısa yol" bölümü).
+
 - **Panelden (0.6.2 ve sonrası):** **Eklentiyi güncelle** düğmesi. Kit klasöründe
   (`vscode-extension/dist/`) daha yeni bir `.vsix` varsa onu kurar, yoksa dosyayı sorar. Panelin üst
   satırı kurulu eklenti sürümünü ve varsa yeni sürümü gösterir.
@@ -488,7 +554,7 @@ Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
 Servis kaydını alan koşu (`node tools/servis.mjs --kaydet --etiket @sayfa`, Copilot aracı
 `heal_service_record`) ekranı da kaydeder: her adımdan sonra sayfanın öğeleri (test-id taşıyanlar,
 giriş alanları, düğmeler, metinler; shadow root'lar dahil) yazılır. Bunun için test projesindeki
-`ServiceCalls.java` dosyasının bu sürümdeki hâli gerekir (yeniden kopyalayın, paket satırını düzeltin).
+`ServiceCalls.java` dosyasının güncel hâli gerekir (paneldeki "Kit dosyalarını güncelle" düğmesi yazar).
 
 ```
 node tools/sayfa.mjs --profil              koşunun geçtiği farklı ekranlar, öğe öğe
