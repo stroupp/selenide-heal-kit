@@ -187,6 +187,89 @@ public class ServiceCalls {
         }
     }
 
+    // ---------- page outline (only when the run asks for it with -Dheal.pages.file) ----------
+
+    // What is on the page, shadow roots included: elements with a test id, controls and elements with own text.
+    // arguments[0] is the test id attribute.
+    private static final String PAGE_JS = """
+        var attr = arguments[0], out = [], LIMIT = 1200;
+        function ownText(node) {
+          var s = '';
+          for (var c = node.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) s += c.nodeValue;
+          return s.replace(/[ \\t\\r\\n]+/g, ' ').trim().slice(0, 120);
+        }
+        function visible(el) {
+          var r = el.getBoundingClientRect();
+          if (!r.width && !r.height) return false;
+          var st = getComputedStyle(el);
+          return st.visibility !== 'hidden' && st.display !== 'none';
+        }
+        function visit(root, depth) {
+          var kids = root.children || [];
+          for (var i = 0; i < kids.length && out.length < LIMIT; i++) {
+            var el = kids[i], tag = el.tagName.toLowerCase(), d = depth;
+            if (tag === 'script' || tag === 'style' || tag === 'svg' || tag === 'noscript' || tag === 'template') continue;
+            var id = el.getAttribute(attr), own = ownText(el), role = el.getAttribute('role');
+            var control = /^(input|select|textarea|button|a)$/.test(tag) || role;
+            if ((id || own || control) && visible(el)) {
+              var e = { d: depth, t: tag };
+              if (id) e.id = id;
+              if (own) e.x = own;
+              if (role) e.r = role;
+              if (tag === 'input') {
+                e.ty = el.type;
+                if (el.type === 'checkbox' || el.type === 'radio') e.c = el.checked;
+                else if (el.type !== 'password' && el.value) e.v = String(el.value).slice(0, 120);
+                if (el.placeholder) e.p = el.placeholder.slice(0, 60);
+              } else if (tag === 'textarea' && el.value) {
+                e.v = String(el.value).slice(0, 120);
+              } else if (tag === 'select') {
+                var option = el.options[el.selectedIndex];
+                if (option) e.v = option.text.slice(0, 80);
+                e.n = el.options.length;
+              }
+              if (el.disabled || el.getAttribute('aria-disabled') === 'true') e.off = true;
+              var label = el.getAttribute('aria-label');
+              if (label) e.l = label.slice(0, 80);
+              out.push(e);
+              d = depth + 1;
+            }
+            if (el.shadowRoot) visit(el.shadowRoot, d);
+            visit(el, d);
+          }
+        }
+        visit(document.body, 0);
+        return JSON.stringify({ url: location.pathname + location.hash, title: document.title, elements: out, cut: out.length >= LIMIT });
+        """;
+
+    private static final ThreadLocal<Integer> STEP = ThreadLocal.withInitial(() -> 0);
+    private static final ThreadLocal<Integer> LAST_PAGE = new ThreadLocal<>();
+
+    /** Appends the outline of the page after a step, when it differs from the one before. */
+    private static void capturePage(Scenario scenario) {
+        String file = System.getProperty("heal.pages.file", "");
+        int step = STEP.get() + 1;
+        STEP.set(step);
+        if (file.isBlank() || !WebDriverRunner.hasWebDriverStarted()) {
+            return;
+        }
+        try {
+            String page = Selenide.executeJavaScript(PAGE_JS, System.getProperty("heal.testid", "data-test-id"));
+            if (page == null || Integer.valueOf(page.hashCode()).equals(LAST_PAGE.get())) {
+                return;
+            }
+            LAST_PAGE.set(page.hashCode());
+            Path out = Path.of(file);
+            if (out.getParent() != null) {
+                Files.createDirectories(out.getParent());
+            }
+            String line = "{\"scenario\":" + new Json().toJson(scenario.getName()) + ",\"step\":" + step + ",\"page\":" + page.replace("\n", " ") + "}\n";
+            Files.writeString(out, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException pageGone) {
+            // a page that cannot be read is skipped; the test itself is not affected
+        }
+    }
+
     // ---------- hooks ----------
 
     @BeforeStep(order = 20000)
@@ -197,8 +280,9 @@ public class ServiceCalls {
     }
 
     @AfterStep(order = 20000)
-    public void collectAfterStep() {
+    public void collectAfterStep(Scenario scenario) {
         drain();
+        capturePage(scenario);
     }
 
     // Runs before hooks that close the browser. Writes the calls only where the run asked for it.
@@ -226,6 +310,8 @@ public class ServiceCalls {
             System.err.println("HEAL-SERVIS kayit yazilamadi: " + error.getClass().getSimpleName());
         } finally {
             SEEN.remove();
+            STEP.remove();
+            LAST_PAGE.remove();
             HOOKED.remove();
             WANTED.remove();
         }

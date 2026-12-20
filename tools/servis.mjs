@@ -66,7 +66,10 @@ async function record() {
   }
   mkdirSync(store, { recursive: true });
   rmSync(rawFile, { force: true });
-  const command = [resolveTestCommand(settings.testCommand), `${settings.tagArgument}${options.etiket}`, '-Dheal.calls=true', `"-Dheal.calls.file=${rawFile}"`, ...settings.extraTestArgs].join(' ');
+  // The same run also records what the page looked like after each step (read by sayfa.mjs).
+  const pagesFile = path.join(store, 'sayfa-kayitlari.jsonl');
+  rmSync(pagesFile, { force: true });
+  const command = [resolveTestCommand(settings.testCommand), `${settings.tagArgument}${options.etiket}`, '-Dheal.calls=true', `"-Dheal.calls.file=${rawFile}"`, `"-Dheal.pages.file=${pagesFile}"`, `-Dheal.testid=${settings.testIdAttribute}`, ...settings.extraTestArgs].join(' ');
   const result = spawnSync(command, { cwd: testsRoot, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   runLog(`komut: ${command}\ncikis kodu: ${result.status}\n${result.stdout ?? ''}\n${result.stderr ?? ''}`, 'servis kaydi');
   if (!existsSync(rawFile)) {

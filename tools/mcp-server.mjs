@@ -137,7 +137,7 @@ const TOOLS = [
   },
   {
     name: 'heal_service_record',
-    description: 'Runs the scenarios of a tag while the page is recorded, and returns the profile of every service call the page made: field names, types, list sizes, values of code-like fields, number and date ranges. Identity-like fields are hidden. Use it for business rules that depend on what a service returns. Needs ServiceCalls.java in the test project.',
+    description: 'Also records the screens of the run for heal_page_profile. Runs the scenarios of a tag while the page is recorded, and returns the profile of every service call the page made: field names, types, list sizes, values of code-like fields, number and date ranges. Identity-like fields are hidden. Use it for business rules that depend on what a service returns. Needs ServiceCalls.java in the test project.',
     properties: { tag: text('Cucumber tag of the page, for example "@accounts".') },
     required: ['tag'],
     command: input => ['servis.mjs', '--kaydet', '--etiket', input.tag]
@@ -207,6 +207,19 @@ const TOOLS = [
     },
     required: ['question', 'source', 'table'],
     command: input => ['db.mjs', '--sor', input.question, '--kaynak', input.source, '--tablo', input.table, ...(input.column && input.value !== undefined ? ['--kolon', input.column, '--deger', String(input.value)] : [])]
+  },
+  {
+    name: 'heal_page_profile',
+    description: 'What the page looked like while the scenario ran: the different screens the run went through, each as an outline of its elements (test ids in brackets, controls with their state, texts and values; shadow roots included; personal data cut out). Comes from the same run as heal_service_record, so call that first. Use it to pick real locators and to see what a state looks like on screen (which button is disabled, which message appears) instead of guessing from the code. screen shows one screen in full.',
+    properties: { screen: text('Number of one screen, to see it in full.') },
+    command: input => ['sayfa.mjs', '--profil', ...(input.screen ? ['--ekran', String(input.screen)] : [])]
+  },
+  {
+    name: 'heal_page_ask',
+    description: 'Asks the LOCAL model a question about the recorded screens. The local model reads the full outlines; you get its conclusion with personal values cut out. Ask one concrete question at a time ("on which screen is the submit button disabled and what else differs there?").',
+    properties: { question: text('The question, in Turkish or English.'), screen: text('Number of one screen, to limit the question to it.') },
+    required: ['question'],
+    command: input => ['sayfa.mjs', '--sor', input.question, ...(input.screen ? ['--ekran', String(input.screen)] : [])]
   },
   {
     name: 'heal_layer_map',

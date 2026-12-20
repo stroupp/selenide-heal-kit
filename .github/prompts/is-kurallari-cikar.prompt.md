@@ -67,6 +67,10 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
      kullanıcı doğruladıysa yaz; aksi halde "sorulacaklar" listesine koy.
    - Kodda dalı olan ama kayıtta **hiç gelmeyen** değerleri ayrıca listele ("kodda X tipi için dal var,
      test verisinde X gelmedi"): bunlar için veri gerekir.
+   - **Ekranın o sırada nasıl göründüğüne de bak.** Aynı kayıt koşusu ekranları da kaydeder:
+     `heal_page_profile` her ekranın öğelerini verir (test-id'ler, düğmelerin açık/kapalı durumu, görünen
+     metin ve değerler). Bir kuralın "beklenen sonuç" kolonunu buradan doldur: hangi öğe kapalı, hangi
+     mesaj hangi test-id altında çıkıyor. İlişki gerekiyorsa `heal_page_ask` ile yerel modele sor.
    - Kayıt dosyasını açma, içeriğini terminale yazdırma; yalnızca araçların çıktısını kullan.
 7. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
    yaz. Katmanlar **çelişiyorsa** (UI 20'ye izin veriyor, BE 10'da hata veriyor) bunu ayrı bir satır

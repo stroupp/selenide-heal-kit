@@ -80,6 +80,8 @@ temizlik ve özet. Adım atlama; onay adımında dur.
 - Test kodu veritabanına projenin yöntemiyle ulaşır: test projesinde `TestData.java` varsa onunla,
   yoksa projenin mevcut SQL yardımcısıyla ve mevcut testlerdeki kalıpla. Test projesine kit dosyası
   kopyalama.
+- Koşu sırasındaki ekranı `heal_page_profile` ile gör (öğeler, test-id'ler, açık/kapalı durumlar; kişisel
+  veri kesilmiş) ve `heal_page_ask` ile yerel modele sor; locator ve beklenen sonuç için tahmin yürütme.
 - Servis cevaplarını yalnızca kit araçlarıyla gör: `heal_service_record` ve `heal_service_profile`
   (maskeli profil), `heal_service_ask` (yerel modelin süzülmüş yorumu). Kayıt dosyasını açma, servis
   cevabını terminale, sohbete ya da test çıktısına yazdırma. Servise bağlı doğrulamalarda sabit değer

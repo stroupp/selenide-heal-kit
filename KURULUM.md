@@ -132,7 +132,7 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
 `heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`, `heal_rules_draft`, `heal_code_status`, `heal_code_read`, `heal_code_search`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
+`heal_profile`, `heal_note`, `heal_page_profile`, `heal_page_ask`, `heal_rules_draft`, `heal_code_status`, `heal_code_read`, `heal_code_search`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
 
 Araçlar görünmüyorsa:
 
@@ -482,6 +482,27 @@ ve `heal.config.json` dosyalarında durduğu için kaybolmaz. Üç yoldan biri:
 - **Komut satırından:** `code --install-extension heal-kit-<sürüm>.vsix --force`
 
 Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
+
+### Koşu sırasında ekranın nasıl göründüğü
+
+Servis kaydını alan koşu (`node tools/servis.mjs --kaydet --etiket @sayfa`, Copilot aracı
+`heal_service_record`) ekranı da kaydeder: her adımdan sonra sayfanın öğeleri (test-id taşıyanlar,
+giriş alanları, düğmeler, metinler; shadow root'lar dahil) yazılır. Bunun için test projesindeki
+`ServiceCalls.java` dosyasının bu sürümdeki hâli gerekir (yeniden kopyalayın, paket satırını düzeltin).
+
+```
+node tools/sayfa.mjs --profil              koşunun geçtiği farklı ekranlar, öğe öğe
+node tools/sayfa.mjs --profil --ekran 2    bir ekranın tamamı
+node tools/sayfa.mjs --sor "<soru>"        yerel model okur ve cevaplar
+```
+
+Copilot araçları: `heal_page_profile` ve `heal_page_ask`. Copilot böylece locator'ı ve "bu durumda
+ekranda ne görünür" bilgisini koddan tahmin etmek yerine gerçek ekrandan alır. Kişisel veri servis
+profilindeki kurallarla kesilir; test-id'nin içindeki kelimeler de alan adı gibi değerlendirilir
+(`profile-fullname-input` değeri gizlenir). Ham kayıt proje klasörünün dışında durur.
+
+Sınır: kayıt, senaryonun geçtiği ekranları gösterir; senaryonun açmadığı bir pencere ya da durum
+kayıtta olmaz. Tarayıcıyı yerel model yönetmez, senaryonuzun adımları yönetir.
 
 ### BFF ve BE kodunu indirmeden kullanmak
 
