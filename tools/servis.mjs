@@ -29,7 +29,8 @@ startRun('servis');
 const settings = config();
 const { options } = parseArgs();
 const store = path.join(os.tmpdir(), `heal-kit-${createHash('sha1').update(testsRoot).digest('hex').slice(0, 10)}`);
-const rawFile = path.join(store, 'servis-cagrilari.jsonl');
+const recordSet = /^[\w-]+$/.test(process.env.HEAL_KAYIT ?? '') ? `${process.env.HEAL_KAYIT}-` : ''; // tools/neden.mjs keeps its own recording
+const rawFile = path.join(store, `${recordSet}servis-cagrilari.jsonl`);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
@@ -67,7 +68,7 @@ async function record() {
   mkdirSync(store, { recursive: true });
   rmSync(rawFile, { force: true });
   // The same run also records what the page looked like after each step (read by sayfa.mjs).
-  const pagesFile = path.join(store, 'sayfa-kayitlari.jsonl');
+  const pagesFile = path.join(store, `${recordSet}sayfa-kayitlari.jsonl`);
   rmSync(pagesFile, { force: true });
   const command = [resolveTestCommand(settings.testCommand), `${settings.tagArgument}${options.etiket}`, '-Dheal.calls=true', `"-Dheal.calls.file=${rawFile}"`, `"-Dheal.pages.file=${pagesFile}"`, `-Dheal.testid=${settings.testIdAttribute}`, ...settings.extraTestArgs].join(' ');
   const result = spawnSync(command, { cwd: testsRoot, shell: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

@@ -33,6 +33,9 @@ import java.util.Map;
  * tools/servis.mjs does that and also names a file outside the project, -Dheal.calls.file, where the
  * calls of every scenario are written). The answers hold real values: never print them, never write
  * them into the project folder.
+ *
+ * <p>A scenario can also make the page see a different answer, to reach a state the test data does not
+ * have: {@link #change}, {@link #answerWith}, {@link #answerStatus}.
  */
 public class ServiceCalls {
 
@@ -67,13 +70,74 @@ public class ServiceCalls {
           var LIMIT = 300, BODY = 300000;
           function keep(entry) { if (calls.length < LIMIT) calls.push(entry); return entry; }
           function isJson(type) { return String(type || '').toLowerCase().indexOf('json') >= 0; }
+          // Rules set by ServiceCalls.change / answerWith / answerStatus: [{part, path, value, body, status}].
+          function rulesFor(url) {
+            var all = window.__healRules || [], hit = [];
+            for (var i = 0; i < all.length; i++) if (String(url).indexOf(all[i].part) >= 0) hit.push(all[i]);
+            return hit;
+          }
+          // path: "a.b", "list[0].field", "list[].field" (every element)
+          function setPath(root, path, value) {
+            var parts = path.split('.'), targets = [root];
+            for (var i = 0; i < parts.length; i++) {
+              var part = parts[i], bracket = part.indexOf('['), last = i === parts.length - 1, next = [];
+              var name = bracket < 0 ? part : part.slice(0, bracket);
+              var index = bracket < 0 ? null : part.slice(bracket + 1, part.length - 1);
+              for (var t = 0; t < targets.length; t++) {
+                var holder = targets[t];
+                if (holder == null || typeof holder !== 'object') continue;
+                if (index === null) {
+                  if (last) holder[name] = value; else next.push(holder[name]);
+                } else {
+                  var list = name ? holder[name] : holder;
+                  if (!Array.isArray(list)) continue;
+                  var from = index === '' ? 0 : Number(index), to = index === '' ? list.length : from + 1;
+                  for (var k = from; k < to && k < list.length; k++) {
+                    if (last) list[k] = value; else next.push(list[k]);
+                  }
+                }
+              }
+              targets = next;
+            }
+          }
+          function alter(rules, text) {
+            var body = text, status = null;
+            for (var i = 0; i < rules.length; i++) {
+              var rule = rules[i];
+              if (rule.body != null) body = rule.body;
+              if (rule.status != null) status = rule.status;
+              if (rule.path) {
+                try { var parsed = JSON.parse(body); setPath(parsed, rule.path, rule.value); body = JSON.stringify(parsed); } catch (ignored) { }
+              }
+            }
+            return { body: body, status: status };
+          }
           var originalFetch = window.fetch;
           if (originalFetch) {
             window.fetch = function (input, init) {
               var started = Date.now();
               var url = typeof input === 'string' ? input : (input && input.url) || String(input);
               var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-              return originalFetch.apply(this, arguments).then(function (response) {
+              var rules = rulesFor(url);
+              var answer = originalFetch.apply(this, arguments);
+              if (rules.length) {
+                answer = answer.then(function (response) {
+                  return response.text().then(function (text) {
+                    var changed = alter(rules, text);
+                    var headers = new Headers(response.headers);
+                    headers.delete('content-length');
+                    headers.delete('content-encoding');
+                    if (!headers.get('content-type')) headers.set('content-type', 'application/json');
+                    return new Response(changed.body, { status: changed.status || response.status, statusText: response.statusText, headers: headers });
+                  });
+                }, function (error) {
+                  // Only a whole answer (answerWith) can stand in for a call that did not get through.
+                  var changed = alter(rules, '');
+                  if (changed.body === '') throw error;
+                  return new Response(changed.body, { status: changed.status || 200, headers: { 'content-type': 'application/json' } });
+                });
+              }
+              return answer.then(function (response) {
                 var entry = { url: url, method: method, status: response.status, ms: Date.now() - started, body: null, done: true };
                 if (isJson(response.headers.get('content-type'))) {
                   entry.done = false;
@@ -95,6 +159,32 @@ public class ServiceCalls {
           };
           XMLHttpRequest.prototype.send = function () {
             var xhr = this, info = xhr.__heal, started = Date.now();
+            var rules = info ? rulesFor(info.url) : [];
+            if (rules.length) {
+              // The page reads the answer through these three; the real request still goes out.
+              var proto = XMLHttpRequest.prototype;
+              var readText = Object.getOwnPropertyDescriptor(proto, 'responseText').get;
+              var readResponse = Object.getOwnPropertyDescriptor(proto, 'response').get;
+              var readStatus = Object.getOwnPropertyDescriptor(proto, 'status').get;
+              var changed = null;
+              var altered = function () {
+                if (xhr.readyState !== 4) return null;
+                if (!changed) {
+                  var raw = '';
+                  try { raw = xhr.responseType === 'json' ? JSON.stringify(readResponse.call(xhr)) : String(readText.call(xhr) || ''); } catch (ignored) { }
+                  changed = alter(rules, raw);
+                }
+                return changed;
+              };
+              Object.defineProperty(xhr, 'responseText', { configurable: true, get: function () { var a = altered(); return a ? a.body : readText.call(xhr); } });
+              Object.defineProperty(xhr, 'response', { configurable: true, get: function () {
+                var a = altered();
+                if (!a) return readResponse.call(xhr);
+                if (xhr.responseType === 'json') { try { return JSON.parse(a.body); } catch (ignored) { return null; } }
+                return xhr.responseType === '' || xhr.responseType === 'text' ? a.body : readResponse.call(xhr);
+              } });
+              Object.defineProperty(xhr, 'status', { configurable: true, get: function () { var a = altered(); return a && a.status ? a.status : readStatus.call(xhr); } });
+            }
             if (info) {
               xhr.addEventListener('loadend', function () {
                 var body = null;
@@ -143,6 +233,70 @@ public class ServiceCalls {
         }
         Selenide.executeJavaScript(HOOK_JS);
         HOOKED.set(driver);
+    }
+
+    // ---------- altered answers ----------
+
+    private static final ThreadLocal<List<Map<String, Object>>> RULES = ThreadLocal.withInitial(ArrayList::new);
+    private static final ThreadLocal<String> RULES_SCRIPT = new ThreadLocal<>();
+
+    /**
+     * From now on in this scenario, the page sees the answers of the calls whose address contains the
+     * given text with one field set to the given value. The real call is still made; only what the page
+     * reads changes. Field: "customer.segment", "accounts[0].blocked", "accounts[].type" (every element).
+     * Call it before the page makes the call. This checks what the SCREEN does with such an answer; it
+     * does not check that the service can return it.
+     */
+    public static void change(String addressPart, String field, Object value) {
+        Map<String, Object> rule = new java.util.HashMap<>();
+        rule.put("part", addressPart);
+        rule.put("path", field);
+        rule.put("value", value);
+        addRule(rule);
+    }
+
+    /** The page sees this JSON text as the whole answer of such calls (also when the real call fails, with fetch). */
+    public static void answerWith(String addressPart, String json) {
+        addRule(Map.of("part", addressPart, "body", json));
+    }
+
+    /** The page sees this HTTP status for such calls, for example 500. */
+    public static void answerStatus(String addressPart, int status) {
+        addRule(Map.of("part", addressPart, "status", status));
+    }
+
+    private static void addRule(Map<String, Object> rule) {
+        RULES.get().add(rule);
+        start();
+        pushRules();
+    }
+
+    private static void pushRules() {
+        if (!WebDriverRunner.hasWebDriverStarted()) {
+            return; // the BeforeStep hook pushes them once the browser is open
+        }
+        WebDriver driver = WebDriverRunner.getWebDriver();
+        String script = "window.__healRules = " + new Json().toJson(RULES.get()).replace("\n", " ") + ";";
+        try {
+            Method cdp = driver.getClass().getMethod("executeCdpCommand", String.class, Map.class);
+            if (RULES_SCRIPT.get() != null) {
+                cdp.invoke(driver, "Page.removeScriptToEvaluateOnNewDocument", Map.of("identifier", RULES_SCRIPT.get()));
+                RULES_SCRIPT.remove();
+            }
+            if (!RULES.get().isEmpty()) {
+                Object added = cdp.invoke(driver, "Page.addScriptToEvaluateOnNewDocument", Map.of("source", script));
+                if (added instanceof Map<?, ?> map && map.get("identifier") != null) {
+                    RULES_SCRIPT.set(String.valueOf(map.get("identifier")));
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException notChromium) {
+            // Other drivers: the rules reach only the page that is open now.
+        }
+        try {
+            Selenide.executeJavaScript(script);
+        } catch (RuntimeException pageGone) {
+            // no page yet
+        }
     }
 
     /** Every call seen in this scenario so far, oldest first. */
@@ -270,12 +424,39 @@ public class ServiceCalls {
         }
     }
 
+    /**
+     * One line per finished scenario: name, tags, result. The kit's rule coverage report reads it.
+     * No data of the application is written. -Dheal.results.file moves the file.
+     */
+    private static void writeResult(Scenario scenario) {
+        try {
+            Path out = Path.of(System.getProperty("heal.results.file", "target/heal/senaryo-sonuclari.jsonl"));
+            if (out.getParent() != null) {
+                Files.createDirectories(out.getParent());
+            }
+            Map<String, Object> line = new java.util.LinkedHashMap<>();
+            line.put("name", scenario.getName());
+            line.put("status", String.valueOf(scenario.getStatus()));
+            line.put("tags", new ArrayList<>(scenario.getSourceTagNames()));
+            line.put("uri", String.valueOf(scenario.getUri()));
+            line.put("line", scenario.getLine());
+            line.put("at", System.currentTimeMillis());
+            line.put("altered", !RULES.get().isEmpty());
+            Files.writeString(out, new Json().toJson(line).replace("\n", " ") + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ignored) {
+            // the report is a convenience; a test never fails because of it
+        }
+    }
+
     // ---------- hooks ----------
 
     @BeforeStep(order = 20000)
     public void installWhenBrowserIsOpen() {
         if (WANTED.get() && WebDriverRunner.hasWebDriverStarted() && HOOKED.get() != WebDriverRunner.getWebDriver()) {
             start();
+            if (!RULES.get().isEmpty()) {
+                pushRules();
+            }
         }
     }
 
@@ -309,6 +490,13 @@ public class ServiceCalls {
         } catch (IOException | RuntimeException error) {
             System.err.println("HEAL-SERVIS kayit yazilamadi: " + error.getClass().getSimpleName());
         } finally {
+            writeResult(scenario);
+            if (!RULES.get().isEmpty()) {
+                RULES.get().clear();
+                pushRules(); // the browser may serve the next scenario: it must not see these
+            }
+            RULES.remove();
+            RULES_SCRIPT.remove();
             SEEN.remove();
             STEP.remove();
             LAST_PAGE.remove();

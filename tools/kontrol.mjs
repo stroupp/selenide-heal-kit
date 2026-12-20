@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config, journal, KIT_VERSION, layerRepo, loadEnv, parseArgs, startRun, testsRoot } from './lib.mjs';
+import { config, foundSettings, journal, KIT_VERSION, layerRepo, loadEnv, mavenRepositories, parseArgs, startRun, testsRoot } from './lib.mjs';
 import { chat, llmConfigured } from './llm.mjs';
 
 loadEnv();
@@ -63,10 +63,10 @@ if (!calls) {
   add('Java dosyaları', 'ServiceCalls.java', 'eksik', 'test projesinde yok; servis cevapları ve ekranlar kaydedilemez', 'panelde "Kit dosyalarını güncelle" düğmesi dosyayı FailureHooks.java dosyasının yanına koyar');
 } else {
   const text = readFileSync(calls, 'utf8');
-  const current = text.includes('heal.pages.file');
+  const current = text.includes('heal.results.file');
   const together = !hooks || path.dirname(hooks) === path.dirname(calls);
   add('Java dosyaları', 'ServiceCalls.java', current && together ? 'ok' : 'eksik',
-    !current ? 'eski sürüm: ekran kaydı yapamaz' : together ? 'güncel, hooks paketinde' : 'FailureHooks.java ile aynı pakette değil; Cucumber glue yolu onu kapsamayabilir',
+    !current ? 'eski sürüm: senaryo sonuçlarını yazmaz, cevap değiştiremez' : together ? 'güncel, hooks paketinde' : 'FailureHooks.java ile aynı pakette değil; Cucumber glue yolu onu kapsamayabilir',
     !current ? 'panelde "Kit dosyalarını güncelle" düğmesine basın' : 'dosyayı FailureHooks.java dosyasının yanına taşıyın ve package satırını düzeltin');
 }
 
@@ -108,6 +108,10 @@ for (const [name, label, key] of [['bff', 'BFF', 'HEAL_BFF_ROOT'], ['be', 'BE', 
 
 // ---------- 5. the database ----------
 
+add('Veritabanı', 'Maven deposu klasörü', mavenRepositories().length ? 'ok' : 'bilgi', mavenRepositories().length ? `${mavenRepositories().length} klasör bulundu (settings.xml ve varsayılan yer); JDBC sürücüsü burada aranır` : 'bulunamadı',
+  'JDBC sürücüsü kendiliğinden bulunamazsa panelde "JDBC sürücüsü (.jar)" alanına tam yolunu yazın');
+
+for (const item of foundSettings) add('Veritabanı', 'tnsnames.ora', 'ok', `panelde boş; ${item.from} ortam değişkeninden bulundu`);
 const sources = settings.db.sources ?? [];
 if (sources.length === 0) {
   add('Veritabanı', 'Veri kaynakları', 'bilgi', 'tanımlı değil; veritabanı gerektiren iş testleri yazılamaz', 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA');

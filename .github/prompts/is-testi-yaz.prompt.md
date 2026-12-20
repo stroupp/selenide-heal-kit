@@ -14,8 +14,8 @@ tek satır yaz: `Adım N/9 tamam: <ne yapıldı>`. Bir adım kullanıcıdan bilg
 
 ## Değişmez kurallar
 
-- **Sen veritabanını yalnızca kit araçlarıyla ve yalnızca yapısıyla görürsün** (`heal_db_check`,
-  `heal_db_schema`). Bu araçlar salt okunur bağlantı kullanır ve SQL kabul etmez.
+- **Sen veritabanını yalnızca kit araçlarıyla ve yalnızca yapısıyla görürsün** (`heal_db` (action: `check`),
+  `heal_db` (action: `schema`)). Bu araçlar salt okunur bağlantı kullanır ve SQL kabul etmez.
 - **Test kodu** veritabanına projenin yöntemiyle ulaşır. Test projesinde `TestData.java` varsa onu
   kullan (`TestData.find`, `findOne`, `insert`). Yoksa **projenin mevcut SQL yardımcısını, mevcut
   testlerdeki kullanımıyla** çağır: önce test kaynaklarında bir kullanımını bul (veritabanı adı, şema,
@@ -25,11 +25,11 @@ tek satır yaz: `Adım N/9 tamam: <ne yapıldı>`. Bir adım kullanıcıdan bilg
   (yardımcı kendi takma adlarını kullanabilir). Mevcut testlerde aynı şema için ne yazıldıysa onu kullan;
   örnek yoksa kullanıcıya sor.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale ya da kayıtlara sorgu sonucu dökme;
-  terminalden SQL çalıştırma. Tabloyu tanımak için yapısını (`heal_db_schema`), kolonların aldığı
-  değerleri (`heal_db_profile`) ve yerel modelin örnek satırlardan çıkardığı yorumu (`heal_db_ask`)
+  terminalden SQL çalıştırma. Tabloyu tanımak için yapısını (`heal_db` (action: `schema`)), kolonların aldığı
+  değerleri (`heal_db` (action: `profile`)) ve yerel modelin örnek satırlardan çıkardığı yorumu (`heal_db` (action: `ask`))
   kullan; satırların kendisini sen görmezsin.
 - Veritabanı ve şema adını **tahmin etme**. Kullanıcının panelde tanımladığı kaynak adlarını kullan
-  (`heal_db_sources`). Kullanıcı kaynak söylemediyse ve birden çok kaynak varsa sor.
+  (`heal_db` (action: `sources`)). Kullanıcı kaynak söylemediyse ve birden çok kaynak varsa sor.
 - Her ekleme, kendi `DELETE ... WHERE ...` komutuyla birlikte yazılır; silme yalnızca o senaryonun
   eklediği satırı hedefler (birincil anahtarla). `TestData` varsa temizliği kit'in hook'u yapar; yoksa
   silmeyi senaryonun etiketine bağlı bir `@After` hook'una yaz ki senaryo düşse de çalışsın.
@@ -42,7 +42,7 @@ tek satır yaz: `Adım N/9 tamam: <ne yapıldı>`. Bir adım kullanıcıdan bilg
 
 ### 1. Durumu oku
 
-`heal_business_status` aracını `page: <sayfa>` ile çağır (terminal: `node tools/db.mjs --durum --sayfa <sayfa>`).
+`heal_db` (action: `status`) aracını `page: <sayfa>` ile çağır (terminal: `node tools/db.mjs --durum --sayfa <sayfa>`).
 Çıktıyı kullanıcıya olduğu gibi göster. Listedeki `EKSİK` satırları aşağıdaki adımlarda sırayla
 kapatacaksın; `TAMAM` olan adımı yeniden yapma, yalnızca "zaten hazır" de.
 
@@ -51,26 +51,26 @@ kapatacaksın; `TAMAM` olan adımı yeniden yapma, yalnızca "zaten hazır" de.
 1-4 arasında eksik varsa `/veri-kurulumu` komutundaki adımları **burada, şimdi** uygula (kullanıcıyı
 başka komuta gönderme): dosyalar, bağlantı (tnsnames.ora ile doğrudan ya da projenin SQL yardımcısına
 bağlanan gateway sınıfı), izinli veritabanları. Eksik olan şey panelde doldurulacak bir alansa
-(tnsnames.ora dosyası, kullanıcı, şifre) kullanıcıya hangi alan olduğunu söyle ve **bekle**. Sonra `heal_business_status`
+(tnsnames.ora dosyası, kullanıcı, şifre) kullanıcıya hangi alan olduğunu söyle ve **bekle**. Sonra `heal_db` (action: `status`)
 aracını yeniden çağır; 1-4 `TAMAM` olmadan devam etme.
 
 ### 3. Veri kaynakları (durum listesinde 5)
 
-`heal_db_sources` aracını çağır (terminal: `node tools/db.mjs --kaynaklar`).
+`heal_db` (action: `sources`) aracını çağır (terminal: `node tools/db.mjs --kaynaklar`).
 
 - Kaynak yoksa kullanıcıya şunu söyle ve **bekle**: "Heal Kit panelinde *Veri kaynakları* alanına
   `ad=VERITABANI.SEMA` biçiminde ekleyip Kaydet'e basın (örnek: `musteri=TESTDB.CRM`). Aynı
   veritabanı *İzinli test veritabanları* alanında da olmalı."
 - Kaynak varsa bu sayfa için hangilerinin kullanılacağını kullanıcıya sor (tek kaynak varsa onu kullan).
 - "UYARI: veritabanı izinli listede değil" görürsen kullanıcıya bildir; kendin ekleme.
-- Kullanılacak kaynaklar belli olunca `heal_db_check` aracını çağır (terminal:
+- Kullanılacak kaynaklar belli olunca `heal_db` (action: `check`) aracını çağır (terminal:
   `node tools/db.mjs --baglanti`). `HATA` veren kaynak varsa çıktıyı kullanıcıya göster ve **dur**;
   bağlantı kurulmadan sonraki adımlara geçme. "şemada görünen tablo: 0" uyarısında şema adını sor.
 
 ### 4. Kurallar (durum listesinde 7-8)
 
 `is-kurallari/<sayfa>.md` yoksa `/is-kurallari-cikar` komutundaki adımları **burada** uygula:
-`heal_layer_map` ile UI → BFF → BE zincirini çıkar, gösterilen satırları oku, kural tablosunu yaz.
+`heal_code` (action: `map`) ile UI → BFF → BE zincirini çıkar, gösterilen satırları oku, kural tablosunu yaz.
 Dosya varsa oku; kullanıcı "yeniden çıkar" demedikçe yeniden üretme.
 
 BFF ve BE klasörleri verilmemişse bunu açıkça söyle: kurallar yalnızca UI kodundan ve kullanıcının
@@ -90,18 +90,18 @@ dosyanın **ilk satırına** `Onay: evet (<tarih>)` yaz. Kullanıcı onaylamadan
 
 ### 6. Tablo yapısı (durum listesinde 6)
 
-Onaylanan kuralların "Gereken veri" kolonundaki tablolar için `heal_db_schema` aracını
+Onaylanan kuralların "Gereken veri" kolonundaki tablolar için `heal_db` (action: `schema`) aracını
 `source: <kaynak adı>`, `tables: T1,T2` ile çağır
 (terminal: `node tools/db.mjs --yapi --kaynak <ad> --tablo T1,T2`).
 
 - Zorunlu kolonlara, birincil ve yabancı anahtarlara bak: ekleme sırası üst tablodan alt tabloya.
 - Tablo "bulunamadı" derse adı kullanıcıya sor; tahmin etme. Kaynak yanlış olabilir.
 - **Kolonların gerçekte aldığı değerlere bak.** Ekleme yapacağın ya da koşulla arayacağın her tablo
-  için `heal_db_profile` aracını çağır (terminal: `node tools/db.mjs --profil --kaynak <ad> --tablo T`).
+  için `heal_db` (action: `profile`) aracını çağır (terminal: `node tools/db.mjs --profil --kaynak <ad> --tablo T`).
   Durum, tip ve bayrak kolonlarının hangi değerleri aldığını, hangi kolonların çoğunlukla boş kaldığını
   buradan öğren; insert'te uydurma kod kullanma, profilde gördüğün değerleri kullan. Kuralın koşulu bir
   değere bağlıysa profili o değerle daralt (`column`, `value`).
-- **Kolonlar arası ilişki gerekiyorsa** `heal_db_ask` ile yerel modele tek ve somut bir soru sor
+- **Kolonlar arası ilişki gerekiyorsa** `heal_db` (action: `ask`) ile yerel modele tek ve somut bir soru sor
   ("DURUM B olan kayıtlarda hangi kolonlar dolu, A olanlardan farkı ne?"). Cevaba göre yeni soru sor.
   Modelden **koşul** iste, belirli bir kaydın anahtarını değil: senaryo ya kendi satırını ekler ya da
   koşula uyan kaydı çalışırken projenin yardımcısıyla arar. Cevap bir yorumdur; zorunlu kolonları ve
@@ -112,7 +112,7 @@ Onaylanan kuralların "Gereken veri" kolonundaki tablolar için `heal_db_schema`
 
 ### 7. Veri tarifleri
 
-Önce `heal_data_recipes` aracını çağır (terminal: `node tools/db.mjs --tarifler`); ihtiyacı karşılayan
+Önce `heal_db` (action: `recipes`) aracını çağır (terminal: `node tools/db.mjs --tarifler`); ihtiyacı karşılayan
 metot varsa onu kullan. Yoksa `support/DataRecipes.java` (yoksa oluştur) içine adlandırılmış metot yaz.
 Sorguları step'lere gömme. Kaynak adını kullan, veritabanı ve şema adını koda yazma:
 
@@ -156,9 +156,33 @@ for (Map<String, Object> item : (List<Map<String, Object>>) answer.get("liste"))
 - Döngü, kuralın her dalını ayrı doğrulasın (kod A ise şu görünür, değilse görünmez).
 - Liste boşsa senaryo sessizce geçmesin: boş liste ayrı bir kuraldır, yoksa açık bir hata ver.
 - Cevaptaki değerleri konsola ya da rapora yazdırma; hata mesajında alan adı ve kod yeter.
-- Kayıtta hiç gelmeyen kodlar için senaryo yazma; özetin sonunda "veri gerekiyor" diye listele.
+- Kayıtta hiç gelmeyen kodlar için gerçek veriyle senaryo yazma; özetin sonunda "veri gerekiyor" diye listele.
 
-Sonra `heal_run_and_heal` (etiket: sayfanın etiketi). Sonucu sınıfına göre ele al:
+**Test verisinde olmayan durumlar** (kayıtta hiç gelmeyen bir kod, boş liste, servis hatası) için ekranın
+kuralını **değiştirilmiş cevapla** sına. Sayfa gerçek çağrıyı yapar; kit yalnızca sayfanın okuduğu cevabı
+değiştirir:
+
+```java
+ServiceCalls.change("/adres-parcasi", "liste[0].type", "301");   // bir alanı değiştir ("liste[].alan": her eleman)
+ServiceCalls.answerWith("/adres-parcasi", "{\"liste\":[]}");      // cevabın tamamı
+ServiceCalls.answerStatus("/adres-parcasi", 500);                 // HTTP durumu
+```
+
+- Çağrıyı sayfa o servise gitmeden **önce** yap (`Given` adımında). Alan yollarını servis profilinden al.
+- Bu senaryolara `@degistirilmis-cevap` etiketi ver. Bunlar **ekranın** kuralını sınar; servisin o cevabı
+  gerçekten verdiğini sınamaz. Kullanıcıya özetinde ayrı say.
+- Sunucu tarafındaki bir kuralı (BFF/BE doğrulaması, yetki) bu yolla sınama: orada gerçek veri gerekir.
+- Kişisel veri alanına değer yazma; gerekiyorsa uydurma değer kullan.
+
+**Yazdıktan sonra denetle.** `heal_rules` (action: `review`, `page: <sayfa>`) aracını çağır (terminal:
+`node tools/denetle.mjs --sayfa <sayfa>`). `ZAYIF` ve `SINAMIYOR` çıkan her senaryoda nedeni kodda doğrula ve
+`Then` adımını kuralın "beklenen sonuç" kolonunu doğrudan doğrulayacak şekilde düzelt; sonra o kuralı yeniden
+denetle (`rule: K..`). Koşuya bundan sonra geç.
+
+Sonra `heal_run_and_heal` (etiket: sayfanın etiketi). Eksik locator dışındaki her düşüş için önce
+`heal_why_failed` aracını çağır (`scenario: K..`; terminal: `node tools/neden.mjs --senaryo "K.."`): senaryoyu
+kayıt açıkken bir kez daha koşar, düşüşü sınıflar ve yerel modelin servis cevabına ve ekrana bakarak verdiği
+yorumu getirir. Sonucu sınıfına göre ele al:
 
 | Sınıf | Anlamı | Ne yap |
 |---|---|---|
@@ -169,9 +193,14 @@ Sonra `heal_run_and_heal` (etiket: sayfanın etiketi). Sonucu sınıfına göre 
 
 ### 9. Temizlik ve özet
 
-`TestData` kullanıldıysa `heal_db_leftovers` aracını çağır; kayıt kaldıysa sayısını kullanıcıya söyle ve
+`TestData` kullanıldıysa `heal_db` (action: `leftovers`) aracını çağır; kayıt kaldıysa sayısını kullanıcıya söyle ve
 onayıyla temizle. Kullanılmadıysa her eklemenin silme komutunun hook'ta olduğunu tek tek kontrol et ve
 kullanıcıya eklenen tabloları say.
+
+Önce `heal_rules` (action: `coverage`, `page: <sayfa>`) aracını çağır (terminal:
+`node tools/kapsam.mjs --sayfa <sayfa>`) ve çıktıyı kullanıcıya **olduğu gibi** göster: hangi kuralın testi
+geçti, hangisi düştü, hangisinin testi yok. "KAYNAK DEĞİŞTİ" işaretli kural varsa kaynağını aç, kuralı yeniden
+doğrula ve kullanıcıya sor; kendiliğinden `seal` çağırma.
 
 Özet tablosu yaz: kural no, senaryo adı, sonuç (geçti / düştü: sınıf / karar bekliyor), kullanılan
 kaynak. Ardından test edilmeyen kuralları ve nedenini (kullanıcı istemedi, veri yok, katman

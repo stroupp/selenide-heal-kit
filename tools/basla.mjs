@@ -127,7 +127,7 @@ if (!entry) {
   console.log('\n--- Yerel model taslak kuralları çıkarıyor (sayfanın büyüklüğüne göre birkaç dakika sürebilir) ---');
   drafted = run('kural.mjs', ['--entry', entry, '--taze']) === 0;
   console.log('');
-  note('Taslak kurallar', drafted ? 'TAMAM' : 'EKSİK', drafted ? 'çıkarıldı; Copilot aynı taslağı heal_rules_draft ile alır' : 'çıkarılamadı; ayrıntı yukarıda');
+  note('Taslak kurallar', drafted ? 'TAMAM' : 'EKSİK', drafted ? 'çıkarıldı; Copilot aynı taslağı heal_rules (action: draft) ile alır' : 'çıkarılamadı; ayrıntı yukarıda');
 }
 
 // ---------- 5. what to give the assistant ----------
@@ -135,9 +135,9 @@ if (!entry) {
 const table = path.join(testsRoot, 'is-kurallari', `${page}.md`);
 const parts = [`/is-kurallari-cikar ${page}`];
 if (entry) parts.push(`giriş dosyası: ${entry}`);
-if (recorded) parts.push(`kayıt alındı (${tag}): heal_service_record çağırma, heal_service_profile ve heal_page_profile ile oku`);
+if (recorded) parts.push(`kayıt alındı (${tag}): heal_service (action: record) çağırma, heal_service (action: profile) ve heal_page (action: profile) ile oku`);
 else if (tag) parts.push(`kayıt etiketi: ${tag}`);
-if (drafted) parts.push('taslak hazır: heal_rules_draft aynı taslağı verir');
+if (drafted) parts.push('taslak hazır: heal_rules (action: draft) aynı taslağı verir');
 if (existsSync(table)) parts.push('kural tablosu zaten var: üzerine yazmadan önce farkı göster');
 const prompt = parts.join(' · ');
 

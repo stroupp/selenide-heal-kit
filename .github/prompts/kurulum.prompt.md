@@ -34,20 +34,20 @@ sonra ne bulduğunu bir iki cümleyle söyle.
 4. **Ayarlar.** `heal.env` yoksa kullanıcıdan Heal Kit panelini (ya da `ayarla.cmd`) kullanmasını iste
    ve bitince haber vermesini bekle.
 
-4b. **Projeye uyarlama.** `heal_profile` aracını çağır (terminalde `node tools/profil.mjs`). Çıktıya
+4b. **Projeye uyarlama.** `heal_setup` (action: `project_profile`) aracını çağır (terminalde `node tools/profil.mjs`). Çıktıya
    göre `heal.config.json` dosyasını düzelt: `idNiteligiUi` ya da `idNiteligiJava` başka bir nitelik
    gösteriyorsa `testIdAttribute`; test kaynakları başka klasördeyse `javaTestRoot` ve `featureRoot`;
    yardımcı sınıflar `support`/`hooks` dışında bir pakette ise `ignoreFramesIn`. Betikleri değiştirme.
    `shadowKapali` sıfırdan büyükse ya da `uzakTarayici=evet` ise kullanıcıya söyle ve `heal_note` ile not düş.
 
-5. **Kontrol.** `heal_doctor` aracını çağır (MCP yoksa terminalde `node tools/doctor.mjs`).
+5. **Kontrol.** `heal_setup` (action: `doctor`) aracını çağır (MCP yoksa terminalde `node tools/doctor.mjs`).
    Her `[HATA]` için `KURULUM.md`'nin "Sık çıkan sorunlar" bölümündeki çözümü kullanıcıya anlat.
    Çözüm kullanıcının bir değer girmesini gerektiriyorsa `ayarla.cmd`'ye yönlendir. Tekrar çalıştır.
 
-6. **MCP.** `heal_doctor` aracını MCP üzerinden çağırabildiysen MCP çalışıyor demektir. Çağıramadıysan
+6. **MCP.** `heal_setup` (action: `doctor`) aracını MCP üzerinden çağırabildiysen MCP çalışıyor demektir. Çağıramadıysan
    kullanıcıya `KURULUM.md`'nin 4. bölümündeki adımları göster.
 
-6b. **LLM.** `heal.env`'de LLM adresi girildiyse `heal_llm_test` aracını çağır (terminalde
+6b. **LLM.** `heal.env`'de LLM adresi girildiyse `heal_setup` (action: `llm_test`) aracını çağır (terminalde
    `node tools/llm-test.mjs`) ve sonucu bir cümleyle söyle.
 
 7. **İlk koşu.** `[HATA]` kalmadıysa `heal_run_and_heal` aracını `apply: false` ile çağır
@@ -59,4 +59,4 @@ kayıt düş ve dur.
 ## Bitince
 
 Kısa bir özet ver: hangi kontroller geçti, hangi uyarılar kaldı, MCP çalışıyor mu, ilk koşunun sonucu.
-Sonra durum raporunu üret ve göster: `heal_report` aracı (terminalde `node tools/rapor.mjs`).
+Sonra durum raporunu üret ve göster: `heal_report` (action: `summary`) aracı (terminalde `node tools/rapor.mjs`).

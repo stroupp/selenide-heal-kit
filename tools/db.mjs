@@ -28,7 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, filterAnswer, learnedNote, learnPersonal, noteValue, sealed } from './kisisel.mjs';
-import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot } from './lib.mjs';
+import { config, journal, loadEnv, parseArgs, resolveTestCommand, runLog, startRun, testsRoot, mavenRepositories } from './lib.mjs';
 import { chat, llmConfigured } from './llm.mjs';
 
 loadEnv();
@@ -68,9 +68,20 @@ function driverJar() {
   const named = process.env.HEAL_DB_DRIVER_JAR;
   if (named) return existsSync(named) ? named : undefined;
   const h2 = settings.db.dialect === 'h2';
-  const root = path.join(os.homedir(), '.m2', 'repository', 'com', h2 ? 'h2database' : 'oracle');
   const pattern = h2 ? /^h2-.*\.jar$/ : /^ojdbc\d*[\w.-]*\.jar$/;
-  return walkAll(root).filter(file => pattern.test(path.basename(file)) && !/sources|javadoc/.test(file)).sort().pop();
+  // Where a driver usually is: Maven's repository (the folder settings.xml names, then the default one),
+  // the Oracle client, the project's own lib folders.
+  const places = [
+    ...mavenRepositories().map(repository => path.join(repository, 'com', h2 ? 'h2database' : 'oracle')),
+    ...(h2 ? [] : [process.env.ORACLE_HOME && path.join(process.env.ORACLE_HOME, 'jdbc', 'lib'), process.env.ORACLE_HOME]),
+    path.join(testsRoot, 'lib'), path.join(testsRoot, 'libs'), path.join(testsRoot, 'target', 'dependency')
+  ];
+  for (const place of places) {
+    if (!place || !existsSync(place)) continue;
+    const found = walkAll(place, 6).filter(file => pattern.test(path.basename(file)) && !/sources|javadoc/.test(file)).sort().pop();
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** Runs the kit's read-only probe (tools/db/HealDbProbe.java) with the JDK; nothing touches the test project. */
@@ -384,7 +395,7 @@ function status() {
         direct.problems.join('; ')],
     ['4', `İzinli test veritabanları (${allowed.length})`, allowed.length > 0, 'panelde "İzinli test veritabanları" alanı'],
     ['5', `Veri kaynakları (${named.map(item => item.name).join(', ') || 'yok'})`, named.length > 0, 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA'],
-    ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db_schema ile ihtiyaç duyulan tablolar okunur'],
+    ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db (action: schema) ile ihtiyaç duyulan tablolar okunur'],
     ['7', `BFF kodu: ${layer('HEAL_BFF_ROOT')}, BE kodu: ${layer('HEAL_BE_ROOT')}`, layer('HEAL_BFF_ROOT') === 'var' || layer('HEAL_BE_ROOT') === 'var', 'isteğe bağlı; panelde BFF ve BE klasörleri ya da depo adresleri. Yoksa kurallar yalnızca UI kodundan ve kullanıcıdan gelir'],
     ['8', page ? `Kural tablosu (is-kurallari/${page}.md)` : `Kural tabloları (${ruleFiles.length})`, page ? Boolean(pageRules) : ruleFiles.length > 0, '/is-kurallari-cikar <sayfa>'],
     ...(page ? [['9', 'Kural tablosu kullanıcı tarafından onaylandı', approved, 'kullanıcı tabloyu gözden geçirir; dosyanın başına "Onay: evet" yazılır']] : [])
@@ -445,11 +456,21 @@ function directConnection(named) {
   return { problems };
 }
 
-function walkAll(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap(name => {
+function walkAll(dir, depth = 12) {
+  if (!existsSync(dir) || depth < 0) return [];
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return []; // a folder this user may not read
+  }
+  return names.flatMap(name => {
     const entry = path.join(dir, name);
-    return statSync(entry).isDirectory() ? walkAll(entry) : [entry];
+    try {
+      return statSync(entry).isDirectory() ? walkAll(entry, depth - 1) : [entry];
+    } catch {
+      return [];
+    }
   });
 }
 

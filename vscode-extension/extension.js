@@ -270,6 +270,14 @@ function parseSources(raw) {
 
 const LIVE_NAME = /LIVE|PROD|PRD|CANLI|DRC/i;
 
+/** The tnsnames.ora of the Oracle client on this machine, used when the panel field is empty (as the tools do). */
+function foundTns() {
+  for (const dir of [process.env.TNS_ADMIN, process.env.ORACLE_HOME && path.join(process.env.ORACLE_HOME, 'network', 'admin')]) {
+    if (dir && fs.existsSync(path.join(dir, 'tnsnames.ora'))) return path.join(dir, 'tnsnames.ora');
+  }
+  return undefined;
+}
+
 /** Alias names of a tnsnames.ora file. Names that look like a live system are counted, not listed. */
 function tnsAliases(file) {
   const result = { names: [], hidden: 0, error: undefined };
@@ -318,7 +326,8 @@ function readState() {
     root: path.basename(root),
     version: kitVersion(root) ?? '?',
     extensionVersion,
-    tns: tnsAliases(env.HEAL_TNS_FILE),
+    tns: tnsAliases(env.HEAL_TNS_FILE || foundTns()),
+    tnsFound: !env.HEAL_TNS_FILE && Boolean(foundTns()),
     update: availableUpdate(root)?.version.join('.'),
     bundle: bundleInfo()?.version,
     kitOutdated: kitOutdated(root),
@@ -663,6 +672,22 @@ function startPage(message) {
   });
 }
 
+/** The page tools of the panel: coverage, review, triage. */
+function pageTool(message) {
+  const page = String(message.page ?? '').trim();
+  if (message.tool === 'why') {
+    runScript('Son düşüşün nedeni', 'neden.mjs', []);
+    return;
+  }
+  if (!/^[\w-]+$/.test(page)) {
+    post({ type: 'output', text: '\nÖnce "Sayfa adı" alanını doldurun.\n' });
+    return;
+  }
+  if (message.tool === 'coverage') runScript(`Kapsam raporu: ${page}`, 'kapsam.mjs', ['--sayfa', page]);
+  else if (message.tool === 'coverageRun') runScript(`Koş ve kapsamı göster: ${page}`, 'kapsam.mjs', ['--sayfa', page, '--kos']);
+  else if (message.tool === 'review') runScript(`Senaryoları denetle: ${page}`, 'denetle.mjs', ['--sayfa', page]);
+}
+
 let running;
 function runAction(id) {
   const action = ACTIONS[id];
@@ -727,6 +752,7 @@ function openPanel(context) {
     else if (message.type === 'save') save(message);
     else if (message.type === 'run') runAction(message.id);
     else if (message.type === 'start') startPage(message);
+    else if (message.type === 'pageTool') pageTool(message);
     else if (message.type === 'installHere') {
       // First install: the kit goes into the open folder.
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -801,6 +827,7 @@ function html() {
     <div class="hint">UI projesinin köküne göre yol</div>
   </div>
   <p><button id="start">Başlat</button><span class="hint">Kaydı alır, yerel modele taslak kuralları çıkartır ve Copilot sohbetini hazır komutla açar.</span></p>
+  <p><button class="secondary" data-page-tool="coverage">Kapsam raporu</button><button class="secondary" data-page-tool="coverageRun">Koş ve kapsamı göster</button><button class="secondary" data-page-tool="review">Senaryoları denetle</button><button class="secondary" data-page-tool="why">Son düşüşün nedeni</button></p>
   <h2>Dene</h2>
   <div id="actions"></div>
   <p><button class="secondary" data-open="report">Raporu tarayıcıda aç (fotoğraf için)</button><button class="secondary" data-open="obstacles">engeller.md</button><button class="secondary" data-open="setup">KURULUM.md</button></p>
@@ -874,7 +901,7 @@ function html() {
     add.textContent = 'Kaynağı ekle';
     const note = document.createElement('span');
     note.className = 'hint';
-    note.textContent = tns.names.length + ' takma ad' + (tns.hidden ? ' (canlı ortama benzeyen ' + tns.hidden + ' ad listelenmedi)' : '');
+    note.textContent = (state.tnsFound ? 'tnsnames.ora bu makinedeki Oracle istemcisinden bulundu · ' : '') + tns.names.length + ' takma ad' + (tns.hidden ? ' (canlı ortama benzeyen ' + tns.hidden + ' ad listelenmedi)' : '');
     add.addEventListener('click', () => {
       const short = name.value.trim();
       const owner = schema.value.trim().toUpperCase();
@@ -942,6 +969,7 @@ function html() {
     if (target.dataset.open) vscode.postMessage({ type: 'open', what: target.dataset.open });
     if (target.id === 'pick') vscode.postMessage({ type: 'pickRoot' });
     if (target.id === 'installHere') vscode.postMessage({ type: 'installHere' });
+    if (target.dataset.pageTool) vscode.postMessage({ type: 'pageTool', tool: target.dataset.pageTool, page: byId('start-page').value });
     if (target.id === 'start') vscode.postMessage({ type: 'start', page: byId('start-page').value, tag: byId('start-tag').value, entry: byId('start-entry').value });
     if (target.id === 'save') {
       const env = {};
@@ -969,4 +997,4 @@ function html() {
 </body></html>`;
 }
 
-module.exports = { activate, deactivate, _test: { installKit, kitOutdated, bundleInfo, startPage, tnsAliases, html, save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };
+module.exports = { activate, deactivate, _test: { pageTool, installKit, kitOutdated, bundleInfo, startPage, tnsAliases, html, save, readState, readEnv, mcpDefinitions, availableUpdate, setVersion: version => { extensionVersion = version; } } };

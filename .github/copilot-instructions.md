@@ -37,7 +37,7 @@ yazarken de aynı kurala uy. Varsayılan:
 
 ### Kütüphane bileşenleri
 
-- Kütüphane bileşeni kullanan bir sayfa için Page Object yazmadan önce `heal_components` aracını çağır
+- Kütüphane bileşeni kullanan bir sayfa için Page Object yazmadan önce `heal_report` (action: `components`) aracını çağır
   (terminalde `node tools/rapor.mjs --bilesenler`). Her bileşenin DOM'da neye dönüştüğünü gösterir.
 - Id bir sarmalayıcıda duruyorsa yazma ve seçme eylemini iç elemana yap:
   `byTestId("...").$("input").setValue(...)`. Bu, `$()` yasağının tek istisnasıdır.
@@ -63,35 +63,40 @@ yazarken de aynı kurala uy. Varsayılan:
 
 ## İş testleri ve veritabanı
 
-Kullanıcı bir iş testi istediğinde (komutla ya da düz cümleyle) önce `heal_business_status` aracını
+Kullanıcı bir iş testi istediğinde (komutla ya da düz cümleyle) önce `heal_db` (action: `status`) aracını
 çağır ve `/is-testi-yaz` komutundaki dokuz adımı sırayla uygula: durum → veri katmanı → veri
 kaynakları → kurallar → kullanıcı onayı → tablo yapısı → veri tarifleri → senaryolar ve koşu →
 temizlik ve özet. Adım atlama; onay adımında dur.
 
-- Kurallar için önce `heal_rules_draft` ile yerel modelin taslağını al, sonra `heal_layer_map` ile UI → BFF → BE zincirini çıkar; gösterdiği satırları okuyup
+- Kurallar için önce `heal_rules` (action: `draft`) ile yerel modelin taslağını al, sonra `heal_code` (action: `map`) ile UI → BFF → BE zincirini çıkar; gösterdiği satırları okuyup
   doğrula. Kaynağını (`dosya:satır`) gösteremediğin kuralı yazma, kullanıcıya sor.
 - Veritabanı ve şema adını tahmin etme. Kullanıcının söylediği kaynak adını kullan
-  (`heal_db_sources`; Java: `TestData.find("<kaynak>", sql)`; araç: `source`).
+  (`heal_db` (action: `sources`); Java: `TestData.find("<kaynak>", sql)`; araç: `source`).
 
-- Sen veritabanını yalnızca kit araçlarıyla görürsün: bağlantı ve yapı (`heal_db_check`,
-  `heal_db_schema`), kolonların aldığı değerler (`heal_db_profile`: kişisel verisi çıkarılmış profil)
-  ve yerel modelin örnek satırlardan çıkardığı süzülmüş yorum (`heal_db_ask`). Satırların kendisini
+- Sen veritabanını yalnızca kit araçlarıyla görürsün: bağlantı ve yapı (`heal_db` (action: `check`),
+  `heal_db` (action: `schema`)), kolonların aldığı değerler (`heal_db` (action: `profile`): kişisel verisi çıkarılmış profil)
+  ve yerel modelin örnek satırlardan çıkardığı süzülmüş yorum (`heal_db` (action: `ask`)). Satırların kendisini
   görmezsin; bu araçlar salt okunurdur ve SQL kabul etmez.
 - Test kodu veritabanına projenin yöntemiyle ulaşır: test projesinde `TestData.java` varsa onunla,
   yoksa projenin mevcut SQL yardımcısıyla ve mevcut testlerdeki kalıpla. Test projesine kit dosyası
   kopyalama.
-- Koşu sırasındaki ekranı `heal_page_profile` ile gör (öğeler, test-id'ler, açık/kapalı durumlar; kişisel
-  veri kesilmiş) ve `heal_page_ask` ile yerel modele sor; locator ve beklenen sonuç için tahmin yürütme.
-- Servis cevaplarını yalnızca kit araçlarıyla gör: `heal_service_record` ve `heal_service_profile`
-  (maskeli profil), `heal_service_ask` (yerel modelin süzülmüş yorumu). Kayıt dosyasını açma, servis
+- İş testi yazarken senaryo adının başına kural numarasını koy (`K03 ...`). Yazınca `heal_rules`
+  (action: `review`) ile denetle; bitince `heal_rules` (action: `coverage`) çıktısını kullanıcıya göster.
+- Eksik locator dışındaki bir düşüşte beklentiyi değiştirmeden önce `heal_why_failed` çağır.
+- Test verisinde olmayan bir durumu `ServiceCalls.change / answerWith / answerStatus` ile kur ve senaryoya
+  `@degistirilmis-cevap` etiketi ver; bu yalnızca ekranın kuralını sınar.
+- Koşu sırasındaki ekranı `heal_page` (action: `profile`) ile gör (öğeler, test-id'ler, açık/kapalı durumlar; kişisel
+  veri kesilmiş) ve `heal_page` (action: `ask`) ile yerel modele sor; locator ve beklenen sonuç için tahmin yürütme.
+- Servis cevaplarını yalnızca kit araçlarıyla gör: `heal_service` (action: `record`) ve `heal_service` (action: `profile`)
+  (maskeli profil), `heal_service` (action: `ask`) (yerel modelin süzülmüş yorumu). Kayıt dosyasını açma, servis
   cevabını terminale, sohbete ya da test çıktısına yazdırma. Servise bağlı doğrulamalarda sabit değer
   yerine `ServiceCalls.last(...)` ile o anki cevabı kullan.
 - Her ekleme kendi `DELETE ... WHERE ...` komutuyla yazılır ve senaryo düşse de çalışacak bir hook'ta
   silinir (`TestData` varsa bunu kit'in hook'u yapar).
   Mevcut kayıtları `UPDATE` ya da `DELETE` ile değiştirme.
 - **Satır verisi okuma ve yazdırma.** Sohbete, terminale, kayıtlara sorgu sonucu dökme; terminalden
-  SQL çalıştırma. Tablo yapısı için `heal_db_schema`, kolon değerleri için `heal_db_profile`,
-  mevcut sorgular için `heal_data_recipes` kullan.
+  SQL çalıştırma. Tablo yapısı için `heal_db` (action: `schema`), kolon değerleri için `heal_db` (action: `profile`),
+  mevcut sorgular için `heal_db` (action: `recipes`) kullan.
 - Sorguları `support/DataRecipes.java` içinde adlandırılmış metotlarda topla; step'lere SQL gömme.
 - Test verisi uydurma olmalı; gerçek müşteri adı, kimlik, hesap ya da kart numarası kullanma.
 - BFF ve BE projeleri yalnızca okunur; o projelerde hiçbir dosyayı değiştirme.
@@ -107,5 +112,5 @@ temizlik ve özet. Adım atlama; onay adımında dur.
 - `tools/` altındaki betikleri, `run-tests.cmd` dosyasını ve `tools/manifest.json` dosyasını
   kullanıcı açıkça istemedikçe değiştirme. Değiştirirsen ne yaptığını `heal_note` ile bir cümleyle
   kaydet.
-- Bir araç beklenmedik sonuç verirse önce kaydına bak: `heal_log` (terminalde
+- Bir araç beklenmedik sonuç verirse önce kaydına bak: `heal_report` (action: `log`) (terminalde
   `node tools/rapor.mjs --log son`).

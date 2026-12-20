@@ -23,7 +23,7 @@ loadEnv();
 startRun('sayfa');
 const settings = config();
 const { options } = parseArgs();
-const rawFile = path.join(os.tmpdir(), `heal-kit-${createHash('sha1').update(testsRoot).digest('hex').slice(0, 10)}`, 'sayfa-kayitlari.jsonl');
+const rawFile = path.join(os.tmpdir(), `heal-kit-${createHash('sha1').update(testsRoot).digest('hex').slice(0, 10)}`, `${/^[\w-]+$/.test(process.env.HEAL_KAYIT ?? '') ? `${process.env.HEAL_KAYIT}-` : ''}sayfa-kayitlari.jsonl`);
 const LINES_PER_SCREEN = 120;
 
 if (typeof options.sor === 'string') await ask(options.sor);

@@ -15,11 +15,11 @@ description: İş testleri için veri katmanını kurar: TestData, projenin SQL 
 
 ## Önce: bu komut gerekli mi
 
-Çoğu projede **gerekmez**. `heal_business_status` çıktısının 3. satırı "Okuma bağlantısı: tnsnames.ora
+Çoğu projede **gerekmez**. `heal_db` (action: `status`) çıktısının 3. satırı "Okuma bağlantısı: tnsnames.ora
 ile doğrudan" diyorsa kit tablo yapısını kendi salt okunur bağlantısıyla okur ve test projesine hiçbir
 dosya eklenmez; test kodu da projenin mevcut SQL yardımcısını kullanır. O durumda yalnızca şunu yap:
 3. satır `EKSİK` ise hangi panel alanının boş olduğunu kullanıcıya söyle (tnsnames.ora dosyası, JDBC
-sürücüsü, kullanıcı, şifre), sonra `heal_db_check` ile dene. Şifreyi sorma, sohbete yazdırma,
+sürücüsü, kullanıcı, şifre), sonra `heal_db` (action: `check`) ile dene. Şifreyi sorma, sohbete yazdırma,
 `heal.env` dosyasını açma.
 
 Aşağıdaki adımlar yalnızca şu iki durumda uygulanır: makineden veritabanına doğrudan bağlanılamıyor
@@ -54,7 +54,7 @@ otomatik silinmesi için `TestData` sınıfını istiyor.
    kullanıcı Heal Kit panelindeki *Veri kaynakları* alanından da girebilir (`ad=VERITABANI.SEMA`);
    panelde girilmişse üzerine yazma.
 5. **`.gitignore`.** `heal-db-defter.jsonl` ve `heal-db-yapi.json` satırlarını ekle.
-6. **Dene.** Önce `heal_db_check` (terminal: `node tools/db.mjs --baglanti`): her kaynak `TAMAM` olmalı. Sonra: Kullanıcıdan bildiği bir tablo adı iste ve `heal_db_schema` aracını çağır
+6. **Dene.** Önce `heal_db` (action: `check`) (terminal: `node tools/db.mjs --baglanti`): her kaynak `TAMAM` olmalı. Sonra: Kullanıcıdan bildiği bir tablo adı iste ve `heal_db` (action: `schema`) aracını çağır
    (`source: <kaynak adı>`; terminal: `node tools/db.mjs --yapi --kaynak <ad> --tablo <TABLO>`).
    Kolon listesi geliyorsa kurulum tamamdır. Gelmiyorsa çıktıdaki sınıfa bak:
    - "kit senaryosu bulunamadı": 1. adımdaki dosyalar eksik ya da glue yolu `steps` paketini kapsamıyor.
@@ -62,4 +62,4 @@ otomatik silinmesi için `TestData` sınıfını istiyor.
      (`ALL_TAB_COLUMNS`) okuma yetkisi yok.
    - `izin-yok`: veritabanı adı `allowedDatabases` listesinde değil ya da kaynak adı tanımlı değil.
 7. **Özet.** Hangi sınıf yazıldı, hangi veritabanlarına izin verildi, hangi kaynaklar tanımlı, deneme
-   sonucu. Son olarak `heal_business_status` çıktısını göster.
+   sonucu. Son olarak `heal_db` (action: `status`) çıktısını göster.

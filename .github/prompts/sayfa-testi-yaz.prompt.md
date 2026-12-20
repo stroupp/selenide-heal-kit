@@ -32,7 +32,7 @@ düş (MCP aracı: `heal_record_obstacle`) ve durumu kullanıcıya bildir. Adım
 node tools/audit-testids.mjs --ui <ui kökü> --entry <sayfa dosyası> --page <sayfa adı>
 ```
 
-(MCP aracı: `heal_audit_testids`)
+(MCP aracı: `heal_testids` (action: `audit`))
 
 Çıktıdaki tabloyu kullanıcıya göster. Plan `target/flow/testid-plan.json` dosyasına yazılır.
 
@@ -65,7 +65,7 @@ Son listeyi kullanıcıya göster ve **açık onay bekle**. Onaydan sonra:
 node tools/audit-testids.mjs --apply
 ```
 
-(MCP aracı: `heal_apply_testids`)
+(MCP aracı: `heal_testids` (action: `apply`))
 
 Bu, UI projesinin kaynak kodunu değiştirir. Başka hiçbir UI dosyasına dokunma (2. adımdaki bileşen
 düzeltmesi hariç, o da onayla).
@@ -117,7 +117,7 @@ Betik koşar, eksik locator'ları onarır, yeşil bitmezse yamaları geri alır 
 node tools/verify-testids.mjs
 ```
 
-(MCP aracı: `heal_verify_testids`)
+(MCP aracı: `heal_testids` (action: `verify`))
 
 "Kodda var, hiçbir dökümde yok" listesindeki her id için: bileşen prop'u aktarmıyorsa 2. adıma dön;
 eleman hiçbir senaryoda görünmüyorsa kullanıcıya bildir.
@@ -131,9 +131,9 @@ eleman hiçbir senaryoda görünmüyorsa kullanıcıya bildir.
 
 Elle yapılan ya da kullanıcının söylediği önemli bir şey varsa (örneğin "giriş OTP istiyor") günlüğe
 not düş: `node tools/rapor.mjs --not "..."` (MCP aracı: `heal_note`). Son olarak durum raporunu
-üret ve çıktısını göster: `node tools/rapor.mjs` (MCP aracı: `heal_report`).
+üret ve çıktısını göster: `node tools/rapor.mjs` (MCP aracı: `heal_report` (action: `summary`)).
 
-Bir adım beklenmedik biçimde bittiyse o çalışmanın kaydına bak: `heal_log` aracı, `run: "son"`
+Bir adım beklenmedik biçimde bittiyse o çalışmanın kaydına bak: `heal_report` (action: `log`) aracı, `run: "son"`
 (terminalde `node tools/rapor.mjs --log son`). Kayıtta testin tam çıktısı, aday sıralaması ve LLM
 cevabı vardır.
 
@@ -142,6 +142,6 @@ cevabı vardır.
 - Denetim (adım 1) sayfanın içe aktardığı bütün yerel bileşenleri de tarar; tablodaki her dosyanın
   önerilerini gözden geçir. `inside-component` satırları için id'yi kullanım yerinden prop olarak
   ver ve bileşenin onu aktardığından emin ol.
-- Adım 5'ten önce `heal_components` aracını çağır. Adım 7'den sonra tekrar çağır: doğrulama, her
+- Adım 5'ten önce `heal_report` (action: `components`) aracını çağır. Adım 7'den sonra tekrar çağır: doğrulama, her
   bileşenin DOM'daki halini kataloğa yazar. "Id sarmalayıcıda" denen bileşenlerde Page Object'i
   `byTestId("...").$("input")` biçiminde düzelt; "DOM'a ulaşmadı" denenleri özet raporunda belirt.

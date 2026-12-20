@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.12.0';
+export const KIT_VERSION = '0.13.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,6 +64,7 @@ export const DEFAULT_CONFIG = {
   // Command that runs the tests, and how a Cucumber tag filter is passed to it.
   testCommand: '.\\run-tests.cmd',
   tagArgument: '-Dcucumber.filter.tags=',
+  nameArgument: '-Dcucumber.filter.name=', // runs one scenario by name (tools/neden.mjs)
   extraTestArgs: [],
   // Healing.
   maxHealRuns: 3,
@@ -154,7 +155,46 @@ export function loadEnv() {
       process.env[match[1]] = match[2].trim();
     }
   }
+  findSettings();
   return keys;
+}
+
+/** Settings the kit found by itself because the panel field was empty: [{ key, from }]. */
+export const foundSettings = [];
+
+/** Fills what the machine already says: the tnsnames.ora of the Oracle client. Never overrides a filled field. */
+function findSettings() {
+  if (foundSettings.length > 0 || process.env.HEAL_TNS_FILE || process.env.HEAL_DB_JDBC_URL) return;
+  const places = [
+    [process.env.TNS_ADMIN, 'TNS_ADMIN'],
+    [process.env.ORACLE_HOME && path.join(process.env.ORACLE_HOME, 'network', 'admin'), 'ORACLE_HOME']
+  ];
+  for (const [dir, from] of places) {
+    if (dir && existsSync(path.join(dir, 'tnsnames.ora'))) {
+      process.env.HEAL_TNS_FILE = path.join(dir, 'tnsnames.ora');
+      foundSettings.push({ key: 'HEAL_TNS_FILE', from });
+      return;
+    }
+  }
+}
+
+/** Folders where Maven keeps downloaded jars on this machine: the one settings.xml names first. */
+export function mavenRepositories() {
+  const out = [];
+  const add = dir => {
+    if (dir && existsSync(dir) && !out.includes(dir)) out.push(dir);
+  };
+  const fromOptions = /-Dmaven\.repo\.local=("[^"]+"|\S+)/.exec(process.env.MAVEN_OPTS ?? '')?.[1];
+  add(fromOptions?.replace(/"/g, ''));
+  for (const file of [path.join(os.homedir(), '.m2', 'settings.xml'), process.env.M2_HOME && path.join(process.env.M2_HOME, 'conf', 'settings.xml'),
+    process.env.MAVEN_HOME && path.join(process.env.MAVEN_HOME, 'conf', 'settings.xml')]) {
+    if (!file || !existsSync(file)) continue;
+    const named = /<localRepository>\s*([^<]+?)\s*<\/localRepository>/.exec(readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, ''))?.[1];
+    add(named?.replace(/\$\{user\.home\}/g, os.homedir()).replace(/\$\{env\.(\w+)\}/g, (all, name) => process.env[name] ?? all));
+  }
+  add(process.env.M2_REPO);
+  add(path.join(os.homedir(), '.m2', 'repository'));
+  return out;
 }
 
 /** --name value pairs and bare --flags; everything after "--" is returned as rest. */

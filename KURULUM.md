@@ -92,6 +92,11 @@ doldurulacağını yazar: Node, Java, Maven, tarayıcı, `pom.xml`, Java yardım
 modelin cevap verip vermediği, BFF ve BE deposuna ulaşılıp ulaşılmadığı, her veri kaynağına bağlantı.
 Hiçbir şeyi değiştirmez. `[EKSİK]` düzeltilmesi gereken, `[UYARI]` ve `[BİLGİ]` isteğe bağlı olandır.
 
+Panelde boş bırakılan iki alanı kit kendisi bulur ve bu listede söyler: `tnsnames.ora` (Oracle istemcisinin
+`TNS_ADMIN` ya da `ORACLE_HOME` klasöründen) ve JDBC sürücüsü (Maven'in `settings.xml` dosyasındaki
+`localRepository` klasörü, varsayılan `.m2`, Oracle istemcisi ve projenin `lib` klasörleri). Panel alanı
+doluysa o kullanılır.
+
 Yalnızca temel ortam için:
 
 ```
@@ -170,9 +175,24 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 ### Araçlar
 
-`heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
-`heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`, `heal_page_profile`, `heal_page_ask`, `heal_rules_draft`, `heal_code_status`, `heal_code_read`, `heal_code_search`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
+Copilot 13 araç görür; birbirine yakın işler tek aracın `action` değeridir:
+
+| Araç | action değerleri |
+|---|---|
+| `heal_setup` | `check` (her şeyi dener), `doctor`, `llm_test`, `project_profile` |
+| `heal_testids` | `audit`, `apply`, `verify` |
+| `heal_step_catalog` | |
+| `heal_run_and_heal` | |
+| `heal_why_failed` | |
+| `heal_rules` | `draft`, `coverage`, `review` |
+| `heal_code` | `status`, `map`, `read`, `search` |
+| `heal_service` | `record`, `profile`, `ask` |
+| `heal_page` | `profile`, `ask` |
+| `heal_db` | `status`, `sources`, `check`, `schema`, `profile`, `ask`, `recipes`, `leftovers` |
+| `heal_report` | `summary`, `log`, `components` |
+| `heal_record_obstacle`, `heal_note` | |
+
+0.12 ve öncesindeki tek tek adlar (`heal_db_schema`, `heal_service_record` ...) çağrıldığında hâlâ çalışır.
 
 Araçlar görünmüyorsa:
 
@@ -210,7 +230,7 @@ Sırayla şunları yapar; yapamadığı adımı nedenini yazıp atlar, gerisi s�
    `index` dosyası). Birden çok aday varsa listeler; birini "Sayfanın giriş dosyası" alanına yazarsınız.
 2. Senaryo etiketini `.feature` dosyalarında sayfa adından bulur (`@<ad>`).
 3. O senaryoyu koşar; servis cevaplarını ve ekranları kaydeder.
-4. Yerel modele taslak kuralları çıkartır. Taslak 3 saat saklanır; Copilot `heal_rules_draft` ile aynı
+4. Yerel modele taslak kuralları çıkartır. Taslak 3 saat saklanır; Copilot `heal_rules` (action: `draft`) ile aynı
    taslağı alır, yerel model kodu ikinci kez okumaz (`--taze` ya da aracın `refresh` girdisi yeniler).
 5. Copilot sohbetini hazır komutla açar (`/is-kurallari-cikar <ad> · ...`). Komut panoya da kopyalanır;
    sohbet kendiliğinden açılmazsa Agent modunda yapıştırın.
@@ -514,9 +534,89 @@ Sınırlar: tarayıcı, BFF'in arkadaki servislere yaptığı çağrıları gör
 döndürdüğü cevaptır. Yerel modelin söylediği bir yorumdur; kural tablosuna koddaki karşılığı bulununca
 ya da siz doğrulayınca girer.
 
+### Test verisinde olmayan durumlar: değiştirilmiş cevap
+
+Kayıt, senaryonun gördüğü tek durumu gösterir. Bir kural test verisinde hiç gelmeyen bir değere bağlıysa
+(bir tip kodu, boş liste, servis hatası) senaryo sayfanın **okuduğu cevabı** değiştirebilir:
+
+```java
+ServiceCalls.change("/adres-parcasi", "liste[0].type", "301");   // bir alan ("liste[].alan": her eleman)
+ServiceCalls.answerWith("/adres-parcasi", "{\"liste\":[]}");      // cevabın tamamı
+ServiceCalls.answerStatus("/adres-parcasi", 500);                 // HTTP durumu
+```
+
+Sayfa gerçek çağrıyı yine yapar; değişen yalnızca tarayıcıda sayfaya verilen cevaptır (`fetch` ve
+`XMLHttpRequest`). Değişiklik o senaryoyla sınırlıdır, senaryo bitince kaldırılır. Sunucuya ve veritabanına
+hiçbir şey gitmez.
+
+Sınırı: bu senaryolar **ekranın** kuralını sınar ("bu cevap gelirse ekran şunu yapar"). Servisin o cevabı
+gerçekten verdiğini ve sunucu tarafındaki kuralları sınamaz; onlar için gerçek veri gerekir. Bu yüzden
+senaryolara `@degistirilmis-cevap` etiketi verilir ve kapsam raporunda `*` ile ayrı gösterilir. Edge ve
+Chrome'da sayfa yenilense de geçerlidir; başka tarayıcıda yalnızca o an açık olan sayfada çalışır.
+
+### Kural kapsamı: hangi kuralın testi var
+
+```
+node tools/kapsam.mjs --sayfa <ad>            rapor
+node tools/kapsam.mjs --sayfa <ad> --kos      önce sayfanın senaryolarını koşar
+node tools/kapsam.mjs --sayfa <ad> --muhurle  kodun şimdiki hâlini kuralların esası yapar
+```
+
+Panelde: **Kapsam raporu**. Copilot aracı: `heal_rules` (action: `coverage`).
+
+Bir senaryo, adı kural numarasıyla başlıyorsa (`K03 ...`, `K03, K04 ...`) ya da `@K03` etiketi taşıyorsa o
+kurala aittir. Rapor her kural için `GEÇTİ`, `DÜŞTÜ`, `KOŞULMADI`, `TEST YOK` ya da `İSTENMEDİ` (Test kolonunda
+"hayır") yazar; numarasız senaryoları ve tabloda olmayan numaraları ayrıca listeler. Sonuçlar
+`target/heal/senaryo-sonuclari.jsonl` dosyasından gelir; bu dosyayı `ServiceCalls.java` her koşuda, her
+senaryonun sonunda yazar (yalnızca ad, etiket ve sonuç).
+
+**Kod değişince.** İlk raporda kit her kuralın kaynak satırlarının parmak izini
+`is-kurallari/<ad>.kaynak.json` dosyasına alır. Sonraki raporlarda kaynağı değişen kural
+`! KAYNAK DEĞİŞTİ` ile işaretlenir; satırlar yalnızca yer değiştirdiyse "taşındı" denir ve kural eskimiş
+sayılmaz. Değişen kuralı kaynağında yeniden doğrulayın; tablo hâlâ doğruysa `--muhurle`.
+
+### Senaryo kuralını gerçekten sınıyor mu
+
+```
+node tools/denetle.mjs --sayfa <ad> [--kural K03]
+```
+
+Panelde: **Senaryoları denetle**. Copilot aracı: `heal_rules` (action: `review`).
+
+Yerel model kuralı (koşul, beklenen sonuç), senaryoyu ve adımlarının Java kodunu yan yana okur ve tek soruya
+cevap verir: kural bozulsaydı bu senaryo düşer miydi? Sonuç `SINIYOR`, `ZAYIF` ya da `SINAMIYOR`, nedeni ve
+eksik doğrulama önerisiyle. Model gerektirmeyen kontroller her zaman çalışır: `Then` adımı olmayan senaryo,
+tanımı bulunamayan adım, hiçbir şey doğrulamayan `Then`. Yalnızca test kodu ve kural tablosu okunur.
+
+### Düşen testin nedeni
+
+```
+node tools/neden.mjs                      son düşen senaryo
+node tools/neden.mjs --senaryo "K03"      adında bu geçen senaryo
+```
+
+Panelde: **Son düşüşün nedeni**. Copilot aracı: `heal_why_failed`.
+
+Senaryoyu kayıt açıkken bir kez daha koşar ve düşüşü sınıflar:
+
+| Sınıf | Anlamı |
+|---|---|
+| `TEST KODU` | derleme hatası, tanımsız ya da çakışan adım |
+| `ORTAM` | tarayıcı ya da uygulama açılmadı |
+| `VERİ` | tarifin aradığı kayıt yok, veritabanı adımı hata verdi |
+| `SERVİS` | senaryo sırasında bir servis çağrısı hata döndü (hangisi, hangi durum kodu) |
+| `LOCATOR` | öğe sayfada bulunamadı |
+| `DOĞRULAMA` | ekran testin beklediğinden farklı |
+| `KARARSIZ` | ikinci koşuda geçti |
+
+"Veriyi yerel LLM yorumlasın" açıksa yerel model o koşunun servis cevaplarını ve son ekranı hatayla birlikte
+okur; süzülmüş yorumu çıktıya eklenir (beklenen değer cevapta var mı, öğe ekranda hangi durumda). Bu koşunun
+kaydı sayfanın kaydından ayrı tutulur. Tek senaryo, adıyla seçilir (`heal.config.json`: `nameArgument`,
+varsayılan `-Dcucumber.filter.name=`).
+
 ### Bağlantıyı denemek
 
-Panelde **Veritabanı bağlantısını dene** düğmesi (Copilot için `heal_db_check`). Her kaynak için
+Panelde **Veritabanı bağlantısını dene** düğmesi (Copilot için `heal_db` (action: `check`)). Her kaynak için
 hiçbir tabloya dokunmayan bir sorgu çalıştırır; birkaç saniye sürer, test koşusu başlatmaz:
 
 ```
@@ -552,7 +652,7 @@ Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
 ### Koşu sırasında ekranın nasıl göründüğü
 
 Servis kaydını alan koşu (`node tools/servis.mjs --kaydet --etiket @sayfa`, Copilot aracı
-`heal_service_record`) ekranı da kaydeder: her adımdan sonra sayfanın öğeleri (test-id taşıyanlar,
+`heal_service` (action: `record`)) ekranı da kaydeder: her adımdan sonra sayfanın öğeleri (test-id taşıyanlar,
 giriş alanları, düğmeler, metinler; shadow root'lar dahil) yazılır. Bunun için test projesindeki
 `ServiceCalls.java` dosyasının güncel hâli gerekir (paneldeki "Kit dosyalarını güncelle" düğmesi yazar).
 
@@ -562,7 +662,7 @@ node tools/sayfa.mjs --profil --ekran 2    bir ekranın tamamı
 node tools/sayfa.mjs --sor "<soru>"        yerel model okur ve cevaplar
 ```
 
-Copilot araçları: `heal_page_profile` ve `heal_page_ask`. Copilot böylece locator'ı ve "bu durumda
+Copilot araçları: `heal_page` (action: `profile`) ve `heal_page` (action: `ask`). Copilot böylece locator'ı ve "bu durumda
 ekranda ne görünür" bilgisini koddan tahmin etmek yerine gerçek ekrandan alır. Kişisel veri servis
 profilindeki kurallarla kesilir; test-id'nin içindeki kelimeler de alan adı gibi değerlendirilir
 (`profile-fullname-input` değeri gizlenir). Ham kayıt proje klasörünün dışında durur.
@@ -593,8 +693,8 @@ node tools/kod.mjs --ara "limits/update" --katman be
 
 - **Giriş:** kit şifre sormaz ve saklamaz; bilgisayarınızdaki git oturumunu kullanır. İlk seferde "git
   oturumu yok" derse komut satırında bir kez `git ls-remote <depo adresi>` çalıştırıp giriş yapın.
-- **Copilot:** kopya çalışma alanının dışında olduğu için Copilot dosyaları `heal_code_read` ve
-  `heal_code_search` araçlarıyla okur. Uç haritası ve taslak kurallar kendiliğinden bu kopyayı kullanır.
+- **Copilot:** kopya çalışma alanının dışında olduğu için Copilot dosyaları `heal_code` (action: `read`) ve
+  `heal_code` (action: `search`) araçlarıyla okur. Uç haritası ve taslak kurallar kendiliğinden bu kopyayı kullanır.
 - Klasör alanı da doluysa klasör önceliklidir.
 
 ### Taslak kuralları yerel model çıkarır
@@ -619,7 +719,7 @@ node tools/kural.mjs --entry src/pages/Limits/index.tsx --uc update   yalnızca 
 
 ### Kurallar üç katmandan nasıl çıkar
 
-`node tools/uc-haritasi.mjs --entry <sayfa dosyası>` (Copilot için `heal_layer_map`) sayfanın servis
+`node tools/uc-haritasi.mjs --entry <sayfa dosyası>` (Copilot için `heal_code` (action: `map`)) sayfanın servis
 çağrılarını izler ve her çağrı için zinciri yazar:
 
 ```
@@ -702,7 +802,7 @@ node tools/db.mjs --profil --kaynak <ad> --tablo T --kolon DURUM --deger B  yaln
 node tools/db.mjs --sor "<soru>" --kaynak <ad> --tablo T                   yerel model okur ve cevaplar
 ```
 
-**Kolon profili** (Copilot aracı: `heal_db_profile`) her kolon için aldığı değerleri, sayı ve tarih
+**Kolon profili** (Copilot aracı: `heal_db` (action: `profile`)) her kolon için aldığı değerleri, sayı ve tarih
 aralığını, kaç satırda boş olduğunu verir. Kişisel veri kolonları servis profilindeki aynı kuralla
 gizlenir (ad, telefon, e-posta, IBAN, adres, kimlik no, kart no); *gizlenecek alanlar* ve *her zaman
 görünecek alanlar* listeleri kolon adları için de geçerlidir.
@@ -720,7 +820,7 @@ kısaltılmış kolonlar da yakalanır. Ayrıntılar:
   sayılır. Model yanılmışsa alanın adını *her zaman görünecek alanlar* listesine yazın.
 - Model cevap vermezse profil yerleşik kurallarla gösterilir ve bu bir notla belirtilir.
 
-**Yerel modele soru** (Copilot aracı: `heal_db_ask`) için ayrıca *Veriyi yerel LLM yorumlasın* alanı
+**Yerel modele soru** (Copilot aracı: `heal_db` (action: `ask`)) için ayrıca *Veriyi yerel LLM yorumlasın* alanı
 `evet` olmalıdır. Yerel model örnek satırları okur ("DURUM B olan kayıtlarda hangi kolonlar dolu?");
 Copilot'a yalnızca cevabı gider ve gizli kolonların değerleri cevaptan çıkarılır. Satırlar ve modelin
 ham cevabı kayıtlara yazılmaz.
