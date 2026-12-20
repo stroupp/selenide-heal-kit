@@ -1,4 +1,5 @@
 // Shared helpers for the flow scripts. No dependencies.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
@@ -6,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.9.0';
+export const KIT_VERSION = '0.10.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -450,4 +451,70 @@ export function compareWithManifest() {
     });
   }
   return result;
+}
+
+// ---------- BFF and BE code: a local folder, or a repository the kit fetches itself ----------
+
+const LAYER_KEYS = { bff: ['HEAL_BFF_ROOT', 'HEAL_BFF_REPO'], be: ['HEAL_BE_ROOT', 'HEAL_BE_REPO'] };
+
+/** "address" or "address#branch" from heal.env, as { url, branch, dir }. The copy is kept outside the test project. */
+export function layerRepo(name) {
+  const spec = (process.env[LAYER_KEYS[name][1]] ?? '').trim();
+  if (!spec) return undefined;
+  const cut = spec.lastIndexOf('#');
+  const url = cut > 0 ? spec.slice(0, cut) : spec;
+  const branch = cut > 0 ? spec.slice(cut + 1).trim() : '';
+  const dir = path.join(os.homedir(), '.heal-kit', 'kod', `${name}-${createHash('sha1').update(spec).digest('hex').slice(0, 10)}`);
+  return { url, branch, dir };
+}
+
+/**
+ * Fetches the newest state of a layer's repository into the kit's own copy: one commit deep, read by
+ * the kit only, never pushed. Uses the git sign-in the user already has; it never asks for a password.
+ * Returns { ok, dir, message }.
+ */
+export function syncLayer(name) {
+  const repo = layerRepo(name);
+  if (!repo) return { ok: false, message: 'depo adresi tanımlı değil' };
+  const git = args => spawnSync('git', ['-c', 'core.longpaths=true', ...args], { encoding: 'utf8', timeout: 600000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  const fresh = !existsSync(path.join(repo.dir, '.git'));
+  let result;
+  if (fresh) {
+    mkdirSync(path.dirname(repo.dir), { recursive: true });
+    result = git(['clone', '--depth', '1', '--single-branch', ...(repo.branch ? ['--branch', repo.branch] : []), repo.url, repo.dir]);
+  } else {
+    result = git(['-C', repo.dir, 'fetch', '--depth', '1', 'origin', ...(repo.branch ? [repo.branch] : [])]);
+    if (result.status === 0) result = git(['-C', repo.dir, 'reset', '--hard', 'FETCH_HEAD']);
+  }
+  if (result.error) return { ok: false, dir: repo.dir, message: 'git çalıştırılamadı (git kurulu ve PATH içinde olmalı)' };
+  if (result.status !== 0) {
+    const text = `${result.stderr ?? ''}`;
+    const reason = /Remote branch .* not found|couldn't find remote ref/i.test(text) ? 'dal bulunamadı: adresin sonundaki #dal adını kontrol edin'
+      : /Authentication failed|could not read Username|terminal prompts disabled|\b40[13]\b/i.test(text) ? 'git oturumu yok ya da yetki yok: bir kez komut satırında "git ls-remote <depo adresi>" çalıştırıp giriş yapın'
+        : /not found|does not exist|Could not resolve|unable to access/i.test(text) ? 'depo adresine ulaşılamadı: adresi ve ağı kontrol edin'
+          : 'git hata verdi; ayrıntı: node tools/rapor.mjs --log son';
+    runLog(`git cikis kodu ${result.status}\n${text}`, `depo ${name}`);
+    return { ok: false, dir: repo.dir, message: reason };
+  }
+  return { ok: true, dir: repo.dir, message: fresh ? 'indirildi' : 'güncellendi' };
+}
+
+/**
+ * Folder of a layer's code. A folder given in heal.env wins; otherwise the kit's copy of the repository,
+ * fetched when it is missing or older than `maxAgeHours`. Returns { root, source, note } (root undefined when neither is set or the fetch failed).
+ */
+export function layerRoot(name, { maxAgeHours = 12 } = {}) {
+  const folder = (process.env[LAYER_KEYS[name][0]] ?? '').trim();
+  if (folder) return { root: folder, source: 'klasör' };
+  const repo = layerRepo(name);
+  if (!repo) return { root: undefined, source: 'yok' };
+  const stamp = path.join(repo.dir, '.git', 'FETCH_HEAD');
+  const head = path.join(repo.dir, '.git', 'HEAD');
+  const marker = existsSync(stamp) ? stamp : head;
+  const stale = !existsSync(marker) || Date.now() - statSync(marker).mtimeMs > maxAgeHours * 3600000;
+  if (!stale) return { root: repo.dir, source: 'depo' };
+  const synced = syncLayer(name);
+  if (synced.ok) return { root: repo.dir, source: 'depo', note: synced.message };
+  // An older copy is still better than nothing.
+  return existsSync(head) ? { root: repo.dir, source: 'depo', note: `güncellenemedi (${synced.message}); eldeki kopya kullanılıyor` } : { root: undefined, source: 'depo', note: synced.message };
 }

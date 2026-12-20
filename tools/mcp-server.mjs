@@ -156,6 +156,26 @@ const TOOLS = [
     command: input => ['servis.mjs', '--sor', input.question, ...(input.endpoint ? ['--uc', input.endpoint] : [])]
   },
   {
+    name: 'heal_code_status',
+    description: 'Where the BFF and BE code comes from (a local folder, or the kit\'s own copy fetched from the repository) and how old the copy is. With refresh it fetches the newest state now. When the code comes from a repository it is OUTSIDE your workspace: read it with heal_code_read and search it with heal_code_search, not with your own file tools.',
+    properties: { refresh: text('"evet" to fetch the newest state of the repositories now.') },
+    command: input => ['kod.mjs', ...(input.refresh ? ['--guncelle'] : ['--durum'])]
+  },
+  {
+    name: 'heal_code_read',
+    description: 'Reads lines of one BFF or BE file with line numbers. Use it to verify a rule at its source (the file:line that heal_rules_draft and heal_layer_map show) when the code is not in your workspace. At most 400 lines per call.',
+    properties: { layer: text('"bff" or "be".'), file: text('Path relative to the layer root, as shown by heal_layer_map and heal_rules_draft.'), lines: text('Range, for example "40-120". Default: from line 1.') },
+    required: ['layer', 'file'],
+    command: input => ['kod.mjs', '--oku', '--katman', input.layer, '--dosya', input.file, ...(input.lines ? ['--satir', String(input.lines)] : [])]
+  },
+  {
+    name: 'heal_code_search',
+    description: 'Finds where a plain text occurs in the BFF or BE code (file:line, at most 60 hits). Use it for calls the map could not match: search the last parts of the address, a client name, an error code.',
+    properties: { layer: text('"bff" or "be".'), text: text('Plain text, at least 3 characters. Not a pattern.') },
+    required: ['layer', 'text'],
+    command: input => ['kod.mjs', '--ara', input.text, '--katman', input.layer]
+  },
+  {
     name: 'heal_rules_draft',
     description: 'Draft business rules of a page, read from the code by the LOCAL model. The kit follows each service call of the page through UI, BFF and BE (the same map as heal_layer_map), gives the code of each chain to the local model and returns the rules it found, each with layer, condition, result and source (file:line). Rules whose source is not a line the model was shown are dropped. Call this FIRST when extracting rules; then verify every draft rule by opening its source line, and look yourself for what it missed (calls with no server match, contradictions between layers). It can take minutes on a large page; use endpoint to do one call at a time. Needs the local model address.',
     properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".'), endpoint: text('Part of a service address, to draft the rules of that call only.') },

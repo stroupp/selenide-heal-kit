@@ -7,21 +7,25 @@
 //
 // --json also writes the map as data (chains of code ranges), for tools/kural.mjs.
 //
-// Roots default to HEAL_UI_ROOT, HEAL_BFF_ROOT and HEAL_BE_ROOT (heal.env). The map is found by
+// Roots default to HEAL_UI_ROOT, HEAL_BFF_ROOT and HEAL_BE_ROOT (heal.env); without a BFF or BE folder the
+// kit's own copy of the repository is used (HEAL_BFF_REPO, HEAL_BE_REPO; see kod.mjs). The map is found by
 // patterns (Spring, JAX-RS, Express/Nest, Feign, fetch/axios), so it can miss things; whatever it
 // cannot match is listed as such. It reads code only and changes nothing.
 // The output names files and lines: it is for the editor session, not for a report that leaves.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { journal, loadEnv, parseArgs, startRun } from './lib.mjs';
+import { journal, layerRoot, loadEnv, parseArgs, startRun } from './lib.mjs';
 
 loadEnv();
 startRun('uc-haritasi');
 const { options } = parseArgs();
 const uiRoot = path.resolve(String(options.ui ?? process.env.HEAL_UI_ROOT ?? '.'));
-const bffRoot = options.bff ?? process.env.HEAL_BFF_ROOT;
-const beRoot = options.be ?? process.env.HEAL_BE_ROOT;
+// BFF and BE: a folder, or the kit's own copy of the repository (fetched here when missing or old).
+const bffLayer = typeof options.bff === 'string' ? { root: options.bff } : layerRoot('bff');
+const beLayer = typeof options.be === 'string' ? { root: options.be } : layerRoot('be');
+const bffRoot = bffLayer.root;
+const beRoot = beLayer.root;
 const SKIP_DIRS = new Set(['node_modules', 'target', 'build', 'dist', '.git', '.idea', 'coverage', 'test', 'tests', '__tests__']);
 const HTTP = '(get|post|put|delete|patch)';
 const METHOD_AFTER = /\b(?!if\b|for\b|while\b|switch\b|catch\b)(\w+)\s*\((?:[^()]|\([^()]*\))*\)\s*(?:throws[^{;]*)?[{;]/;
@@ -221,7 +225,7 @@ let matchedBff = 0;
 let matchedBe = 0;
 
 console.log(`UÇ HARİTASI: ${options.entry}`);
-console.log(`UI: ${files.length} dosya, ${calls.length} çağrı adayı | BFF: ${bffRoot ? `${bff.endpoints.length} uç` : 'klasör verilmedi (HEAL_BFF_ROOT)'} | BE: ${beRoot ? `${be.endpoints.length} uç` : 'klasör verilmedi (HEAL_BE_ROOT)'}`);
+console.log(`UI: ${files.length} dosya, ${calls.length} çağrı adayı | BFF: ${bffRoot ? `${bff.endpoints.length} uç` : (bffLayer.note ?? 'klasör ya da depo adresi verilmedi')} | BE: ${beRoot ? `${be.endpoints.length} uç` : (beLayer.note ?? 'klasör ya da depo adresi verilmedi')}`);
 if (calls.length === 0) console.log('UI kodunda adres bulunamadı: çağrılar bir sabitler dosyasından ya da üretilmiş bir istemciden geliyor olabilir; elle arayın.');
 
 const seen = new Set();

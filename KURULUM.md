@@ -132,7 +132,7 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
 `heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`, `heal_rules_draft`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
+`heal_profile`, `heal_note`, `heal_rules_draft`, `heal_code_status`, `heal_code_read`, `heal_code_search`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
 
 Araçlar görünmüyorsa:
 
@@ -482,6 +482,33 @@ ve `heal.config.json` dosyalarında durduğu için kaybolmaz. Üç yoldan biri:
 - **Komut satırından:** `code --install-extension heal-kit-<sürüm>.vsix --force`
 
 Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
+
+### BFF ve BE kodunu indirmeden kullanmak
+
+BFF ve BE projelerini bilgisayara elle indirmek ve çalışma alanına eklemek gerekmez. Panelde klasör
+yerine **depo adresini** yazın:
+
+| Alan | Ne yazılır |
+|---|---|
+| BFF deposunun adresi | Git adresi; istenirse sonuna `#dal`. Örnek: `https://sunucu/scm/proje/bff.git#develop` |
+| BE deposunun adresi | Aynı biçimde |
+
+Kit kodu kendisi çeker (yalnızca son hâli, tek commit derinliğinde), kullanıcı klasörünüzdeki
+`.heal-kit/kod` altında tutar ve 12 saatten eskiyse kullanmadan önce yeniler. Test projesine ve çalışma
+alanına bir şey yazılmaz; kopya salt okunur kullanılır, depoya hiçbir şey gönderilmez.
+
+```
+node tools/kod.mjs --durum                 kod nereden geliyor, kopya kaç saatlik
+node tools/kod.mjs --guncelle              şimdi yenile
+node tools/kod.mjs --oku --katman bff --dosya <yol> --satir 40-120
+node tools/kod.mjs --ara "limits/update" --katman be
+```
+
+- **Giriş:** kit şifre sormaz ve saklamaz; bilgisayarınızdaki git oturumunu kullanır. İlk seferde "git
+  oturumu yok" derse komut satırında bir kez `git ls-remote <depo adresi>` çalıştırıp giriş yapın.
+- **Copilot:** kopya çalışma alanının dışında olduğu için Copilot dosyaları `heal_code_read` ve
+  `heal_code_search` araçlarıyla okur. Uç haritası ve taslak kurallar kendiliğinden bu kopyayı kullanır.
+- Klasör alanı da doluysa klasör önceliklidir.
 
 ### Taslak kuralları yerel model çıkarır
 

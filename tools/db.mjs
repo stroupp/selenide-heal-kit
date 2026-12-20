@@ -368,7 +368,7 @@ function status() {
   const ruleFiles = existsSync(rulesDir) ? readdirSync(rulesDir).filter(name => name.endsWith('.md')) : [];
   const pageRules = page ? ruleFiles.find(name => name.toLowerCase() === `${page.toLowerCase()}.md`) : undefined;
   const approved = pageRules ? /^Onay:\s*evet/im.test(read(path.join(rulesDir, pageRules))) : false;
-  const layer = key => (process.env[key] ? (existsSync(process.env[key]) ? 'var' : 'klasör bulunamadı') : 'verilmedi');
+  const layer = key => (process.env[key] ? (existsSync(process.env[key]) ? 'var' : 'klasör bulunamadı') : process.env[key.replace('_ROOT', '_REPO')] ? 'var' : 'verilmedi');
   const ledger = existsSync(ledgerFile) ? read(ledgerFile).split(/\r?\n/).filter(Boolean).length : 0;
 
   const direct = directConnection(named);
@@ -385,7 +385,7 @@ function status() {
     ['4', `İzinli test veritabanları (${allowed.length})`, allowed.length > 0, 'panelde "İzinli test veritabanları" alanı'],
     ['5', `Veri kaynakları (${named.map(item => item.name).join(', ') || 'yok'})`, named.length > 0, 'panelde "Veri kaynakları" alanı: ad=VERITABANI.SEMA'],
     ['6', `Okunmuş tablo yapısı (${cached.length} tablo)`, cached.length > 0, 'heal_db_schema ile ihtiyaç duyulan tablolar okunur'],
-    ['7', `BFF kodu: ${layer('HEAL_BFF_ROOT')}, BE kodu: ${layer('HEAL_BE_ROOT')}`, layer('HEAL_BFF_ROOT') === 'var' || layer('HEAL_BE_ROOT') === 'var', 'isteğe bağlı; panelde BFF ve BE klasörleri. Yoksa kurallar yalnızca UI kodundan ve kullanıcıdan gelir'],
+    ['7', `BFF kodu: ${layer('HEAL_BFF_ROOT')}, BE kodu: ${layer('HEAL_BE_ROOT')}`, layer('HEAL_BFF_ROOT') === 'var' || layer('HEAL_BE_ROOT') === 'var', 'isteğe bağlı; panelde BFF ve BE klasörleri ya da depo adresleri. Yoksa kurallar yalnızca UI kodundan ve kullanıcıdan gelir'],
     ['8', page ? `Kural tablosu (is-kurallari/${page}.md)` : `Kural tabloları (${ruleFiles.length})`, page ? Boolean(pageRules) : ruleFiles.length > 0, '/is-kurallari-cikar <sayfa>'],
     ...(page ? [['9', 'Kural tablosu kullanıcı tarafından onaylandı', approved, 'kullanıcı tabloyu gözden geçirir; dosyanın başına "Onay: evet" yazılır']] : [])
   ];

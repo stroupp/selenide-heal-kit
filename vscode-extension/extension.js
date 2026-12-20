@@ -24,6 +24,8 @@ const ENV_FIELDS = [
   { key: 'HEAL_UI_ROOT', label: 'React projesinin klasörü', hint: 'UI projesinin kökü' },
   { key: 'HEAL_BFF_ROOT', label: 'BFF projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
   { key: 'HEAL_BE_ROOT', label: 'BE projesinin klasörü', hint: 'İş kuralları için. Yoksa boş' },
+  { key: 'HEAL_BFF_REPO', label: 'BFF deposunun adresi', hint: 'Klasör yerine: git adresi, istenirse sonuna #dal (ör. https://sunucu/scm/proje/bff.git#develop). Kit kodu kendisi çeker ve yeniler; elle indirmek gerekmez' },
+  { key: 'HEAL_BE_REPO', label: 'BE deposunun adresi', hint: 'Klasör yerine: git adresi, istenirse sonuna #dal. Kit kodu kendisi çeker ve yeniler' },
   { key: 'HEAL_TNS_FILE', label: 'tnsnames.ora dosyası', hint: 'Tam yol. Copilot tablo yapısını buradaki takma adlarla, salt okunur bağlantıyla okur; takma adlar aşağıda seçilebilir' },
   { key: 'HEAL_DB_DRIVER_JAR', label: 'JDBC sürücüsü (.jar)', hint: 'ojdbc dosyasının tam yolu. Boşsa kullanıcı klasöründeki .m2 içinde aranır' },
   { key: 'HEAL_DB_USER', label: 'Veritabanı kullanıcısı', hint: 'Test ortamında okuma yetkisi olan kullanıcı' },
