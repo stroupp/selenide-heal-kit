@@ -68,7 +68,7 @@ Kullanıcı bir iş testi istediğinde (komutla ya da düz cümleyle) önce `hea
 kaynakları → kurallar → kullanıcı onayı → tablo yapısı → veri tarifleri → senaryolar ve koşu →
 temizlik ve özet. Adım atlama; onay adımında dur.
 
-- Kurallar için `heal_layer_map` ile UI → BFF → BE zincirini çıkar; gösterdiği satırları okuyup
+- Kurallar için önce `heal_rules_draft` ile yerel modelin taslağını al, sonra `heal_layer_map` ile UI → BFF → BE zincirini çıkar; gösterdiği satırları okuyup
   doğrula. Kaynağını (`dosya:satır`) gösteremediğin kuralı yazma, kullanıcıya sor.
 - Veritabanı ve şema adını tahmin etme. Kullanıcının söylediği kaynak adını kullan
   (`heal_db_sources`; Java: `TestData.find("<kaynak>", sql)`; araç: `source`).

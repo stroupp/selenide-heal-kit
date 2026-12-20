@@ -156,6 +156,13 @@ const TOOLS = [
     command: input => ['servis.mjs', '--sor', input.question, ...(input.endpoint ? ['--uc', input.endpoint] : [])]
   },
   {
+    name: 'heal_rules_draft',
+    description: 'Draft business rules of a page, read from the code by the LOCAL model. The kit follows each service call of the page through UI, BFF and BE (the same map as heal_layer_map), gives the code of each chain to the local model and returns the rules it found, each with layer, condition, result and source (file:line). Rules whose source is not a line the model was shown are dropped. Call this FIRST when extracting rules; then verify every draft rule by opening its source line, and look yourself for what it missed (calls with no server match, contradictions between layers). It can take minutes on a large page; use endpoint to do one call at a time. Needs the local model address.',
+    properties: { entry: text('Page file, relative to the UI root, for example "src/pages/Products/index.tsx".'), endpoint: text('Part of a service address, to draft the rules of that call only.') },
+    required: ['entry'],
+    command: input => ['kural.mjs', '--entry', input.entry, ...(input.endpoint ? ['--uc', input.endpoint] : [])]
+  },
+  {
     name: 'heal_db_profile',
     description: 'Column profile of ONE table from its first rows: for each column the values it takes (codes, numbers, date range, how often empty). Rows are not returned and personal data columns (names, phone, e-mail, IBAN, address, id and card numbers) are hidden. Use it after heal_db_schema to learn which values a status or type column really holds before writing an insert. It is a sample, not the whole table. Optional filter: one column equals one value. Off until the user switches it on in the panel; if it says so, tell the user and continue with heal_db_schema.',
     properties: {

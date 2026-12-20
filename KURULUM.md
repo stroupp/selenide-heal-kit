@@ -132,7 +132,7 @@ Eklenti kurulamıyorsa (kurum VSIX kurulumunu kapatmışsa) ya da VS Code sürü
 
 `heal_doctor`, `heal_audit_testids`, `heal_apply_testids`, `heal_step_catalog`, `heal_run_and_heal`,
 `heal_verify_testids`, `heal_record_obstacle`, `heal_report`, `heal_log`, `heal_llm_test`,
-`heal_profile`, `heal_note`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
+`heal_profile`, `heal_note`, `heal_rules_draft`, `heal_db_schema`, `heal_db_profile`, `heal_db_ask`, `heal_data_recipes`, `heal_db_leftovers`.
 
 Araçlar görünmüyorsa:
 
@@ -482,6 +482,26 @@ ve `heal.config.json` dosyalarında durduğu için kaybolmaz. Üç yoldan biri:
 - **Komut satırından:** `code --install-extension heal-kit-<sürüm>.vsix --force`
 
 Her birinden sonra pencere yeniden yüklenir (**Developer: Reload Window**).
+
+### Taslak kuralları yerel model çıkarır
+
+`/is-kurallari-cikar` artık önce kit'e iş yaptırır: kit sayfanın her servis çağrısını UI → BFF → BE
+boyunca izler, zincirdeki kodu satır numaralarıyla **yerel modele** okutur ve modelin bulduğu kuralları
+kaynağıyla döndürür. Copilot bu taslağı satır satır doğrular ve eksiğini tamamlar.
+
+```
+node tools/kural.mjs --entry src/pages/Limits/index.tsx            bütün çağrılar ve ekranın kendi kodu
+node tools/kural.mjs --entry src/pages/Limits/index.tsx --uc update   yalnızca adresi "update" içeren çağrı
+```
+
+- Model yalnızca kendisine gösterilen bir satırı kaynak gösterebilir; başka kaynak gösteren kural atılır
+  ve sayısı yazılır.
+- Kod yalnızca yerel modele gider; kayıtlara yazılmaz.
+- Bir istekte gönderilen kod miktarı panelde *Yerel modele bir istekte giden kod* alanıyla ayarlanır
+  (varsayılan 24000 karakter). Modelin bağlamı genişse yükseltin: zincir bölünmeden okunur ve katmanlar
+  arası çelişkiler daha iyi yakalanır.
+- Süre çağrı sayısıyla artar (çağrı başına bir ya da birkaç istek). Yerel model adresi tanımlı değilse
+  bu adım atlanır ve kurallar eskisi gibi Copilot'un okumasıyla çıkar.
 
 ### Kurallar üç katmandan nasıl çıkar
 

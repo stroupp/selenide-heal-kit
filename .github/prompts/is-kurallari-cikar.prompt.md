@@ -25,24 +25,31 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
 
 ## Adımlar
 
-1. **Haritayı çıkar.** `heal_layer_map` aracını sayfanın giriş dosyasıyla çağır
+1. **Taslağı yerel modele çıkart.** `heal_rules_draft` aracını sayfanın giriş dosyasıyla çağır
+   (terminal: `node tools/kural.mjs --entry <sayfa dosyası>`). Kit her servis çağrısının UI → BFF → BE
+   zincirindeki kodu yerel modele okutur ve taslak kuralları kaynağıyla (`dosya:satır`) döndürür. Büyük
+   sayfada dakikalar sürebilir; bekle. Bu bir **taslaktır**: aşağıdaki adımlar onu doğrulamak ve
+   eksiğini tamamlamak içindir, yeniden baştan çıkarmak için değil.
+   - Her taslak kuralın kaynak satırını aç. Kod kuralı gerçekten söylüyorsa tabloya al; söylemiyorsa at.
+   - Araç "yerel LLM adresi tanımlı değil" derse ya da istekler cevapsız kaldıysa taslaksız devam et.
+2. **Haritayı çıkar.** `heal_layer_map` aracını sayfanın giriş dosyasıyla çağır
    (terminal: `node tools/uc-haritasi.mjs --entry <sayfa dosyası>`). Çıktı her servis çağrısı için
    zinciri verir: UI satırı → BFF ucu → çağırdığı servis yöntemleri → BE ucu → onun servisleri; her
    halkada doğrulama, yetki, hata, koşul ve veri satırlarının numaraları.
-2. **Eşleşmeyenleri elle bul.** Harita desenle çalışır ve kaçırabilir. "eşleşen uç bulunamadı" ya da
+3. **Eşleşmeyenleri elle bul.** Harita desenle çalışır ve kaçırabilir. "eşleşen uç bulunamadı" ya da
    "BE çağrısı bulunamadı" dediği her çağrı için adresin son bölümleriyle ve istemci adıyla arama yap.
    Bulamazsan tabloya değil "sorulacaklar" listesine yaz. Adres hiç çıkmadıysa (sabitler dosyası,
    üretilmiş istemci) servis modülünü açıp çağrıları oradan izle.
-3. **Gösterilen satırları oku.** Haritanın verdiği satırları dosyada aç ve her birinden kuralı çıkar:
+4. **Gösterilen satırları oku.** Haritanın verdiği satırlardan taslakta **olmayanları** dosyada aç ve her birinden kuralı çıkar:
    - *doğrulama:* hangi alan, hangi sınır ya da biçim, ihlalde ne oluyor
    - *yetki:* hangi rol ya da yetki, yoksa ne oluyor
    - *koşul / hata:* hangi durumda hangi hata kodu ya da mesajı dönüyor
    - *veri:* hangi tablo okunuyor ya da yazılıyor, hangi koşulla
    Hata kodunun ekranda hangi mesaja dönüştüğünü UI tarafında (hata yakalama, çeviri anahtarları) bul.
-4. **UI'daki kuralları ekle.** Sayfanın ve alt bileşenlerinin kodunda: zorunlu alanlar, biçim ve sınır
+5. **UI'daki kuralları ekle.** Sayfanın ve alt bileşenlerinin kodunda: zorunlu alanlar, biçim ve sınır
    kontrolleri, bir seçime bağlı açılan ya da kapanan alanlar, yetkiye göre gizlenen düğmeler,
    gönderimden önceki kontroller.
-5. **Servisten gerçekte ne geldiğine bak.** Kural bir servisin döndürdüğü değere bağlıysa (liste, kod,
+6. **Servisten gerçekte ne geldiğine bak.** Kural bir servisin döndürdüğü değere bağlıysa (liste, kod,
    bayrak, tutar) kodu okumak yetmez. Sayfanın smoke senaryosu varsa `heal_service_record` aracını
    sayfanın etiketiyle çağır (terminal: `node tools/servis.mjs --kaydet --etiket @sayfa`). Çıktı her
    çağrının **profilidir**: alan adları, tipler, liste boyu, kod alanlarının aldığı değerler, sayı ve
@@ -58,10 +65,10 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    - Kodda dalı olan ama kayıtta **hiç gelmeyen** değerleri ayrıca listele ("kodda X tipi için dal var,
      test verisinde X gelmedi"): bunlar için veri gerekir.
    - Kayıt dosyasını açma, içeriğini terminale yazdırma; yalnızca araçların çıktısını kullan.
-6. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
+7. **Katmanları karşılaştır.** Aynı kural birden çok katmandaysa tek satırda birleştir ve katmanları
    yaz. Katmanlar **çelişiyorsa** (UI 20'ye izin veriyor, BE 10'da hata veriyor) bunu ayrı bir satır
    olarak "çelişki" notuyla yaz: en değerli test adayı budur.
-7. **Tabloyu yaz.** `is-kurallari/<sayfa>.md`:
+8. **Tabloyu yaz.** `is-kurallari/<sayfa>.md`:
 
    | No | Kural | Koşul | Beklenen sonuç | Katman | Kaynak | Gereken veri | Güven | Test |
    |---|---|---|---|---|---|---|---|---|
@@ -78,7 +85,7 @@ Amaç test yazmak değil, **neyin test edileceğine karar verdirmek**. Bu komut 
    **Okunamayan katmanlar** (klasörü verilmemiş BFF/BE).
 
    Dosyanın ilk satırı `Onay: bekliyor` olsun.
-8. **Kullanıcıya sun.** Tabloyu göster ve sor: hangi kurallar yanlış, hangileri eksik, hangileri test
+9. **Kullanıcıya sun.** Tabloyu göster ve sor: hangi kurallar yanlış, hangileri eksik, hangileri test
    edilecek. Kullanıcı onaylayınca ilk satırı `Onay: evet (<tarih>)` yap. Onaysız senaryo yazma.
 
 Onaydan sonraki adım: `/is-testi-yaz <sayfa>`.

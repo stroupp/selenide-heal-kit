@@ -3,14 +3,16 @@
 // endpoint and on to the BE endpoint, and points at the lines where rules usually live
 // (validations, permission checks, thrown errors, SQL).
 //
-//   node tools/uc-haritasi.mjs --entry <page file> [--ui <root>] [--bff <root>] [--be <root>]
+//   node tools/uc-haritasi.mjs --entry <page file> [--ui <root>] [--bff <root>] [--be <root>] [--json <file>]
+//
+// --json also writes the map as data (chains of code ranges), for tools/kural.mjs.
 //
 // Roots default to HEAL_UI_ROOT, HEAL_BFF_ROOT and HEAL_BE_ROOT (heal.env). The map is found by
 // patterns (Spring, JAX-RS, Express/Nest, Feign, fetch/axios), so it can miss things; whatever it
 // cannot match is listed as such. It reads code only and changes nothing.
 // The output names files and lines: it is for the editor session, not for a report that leaves.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { journal, loadEnv, parseArgs, startRun } from './lib.mjs';
 
@@ -223,12 +225,17 @@ console.log(`UI: ${files.length} dosya, ${calls.length} çağrı adayı | BFF: $
 if (calls.length === 0) console.log('UI kodunda adres bulunamadı: çağrılar bir sabitler dosyasından ya da üretilmiş bir istemciden geliyor olabilir; elle arayın.');
 
 const seen = new Set();
+// The same map as data: per call the code ranges along the chain (absolute files, 1-based lines).
+const chains = [];
+const fileEnd = file => readFileSync(file, 'utf8').split('\n').length;
 for (const call of calls) {
   const key = `${call.method ?? ''} ${segments(call.url).join('/')}`;
   if (seen.has(key)) continue;
   seen.add(key);
   console.log(`\n${call.method ?? '?'} ${call.url}`);
   console.log(`  UI   ${rel(uiRoot, call.file)}:${call.line}`);
+  const chain = { method: call.method ?? '?', url: call.url, parts: [{ layer: 'UI', root: uiRoot, file: call.file, start: Math.max(1, call.line - 25), end: call.line + 25 }] };
+  chains.push(chain);
   // Without a BFF the UI may call the BE directly.
   const first = best(bff.endpoints, call.url, call.method) ?? (bffRoot ? undefined : best(be.endpoints, call.url, call.method));
   if (!first) {
@@ -241,10 +248,13 @@ for (const call of calls) {
   console.log(`  ${inBff ? 'BFF' : 'BE '}  ${first.method} ${first.url}  ${rel(firstRoot, first.file)}:${first.line}`);
   // Rule lines of the endpoint's own method, then of the service methods it reaches.
   const describe = (layer, root, item) => {
+    const tag = layer === bff ? 'BFF' : 'BE';
+    chain.parts.push({ layer: tag, root, file: item.file, start: item.line, end: Math.min(item.end, item.line + 150, fileEnd(item.file)) });
     for (const hint of ruleHints(item.file, item.line, item.end)) console.log(`         ${hint}`);
     const trail = follow(layer, root, item.file, item.line, item.end);
     for (const hop of trail.hops) {
       console.log(`    -> ${hop.name}()  ${rel(root, hop.file)}:${hop.start}`);
+      chain.parts.push({ layer: tag, root, file: hop.file, start: hop.start, end: hop.end });
       for (const hint of ruleHints(hop.file, hop.start, hop.end)) console.log(`         ${hint}`);
     }
     return trail;
@@ -270,5 +280,6 @@ for (const call of calls) {
   }
 }
 
+if (typeof options.json === 'string') writeFileSync(options.json, JSON.stringify({ uiRoot, uiFiles: files, chains }), 'utf8');
 console.log('\nNot: eşleşmeler adres benzerliğine dayanır; kural yazmadan önce gösterilen satırları okuyup doğrulayın.');
 journal({ tool: 'uc-haritasi', uiFiles: files.length, calls: seen.size, bffEndpoints: bff.endpoints.length, beEndpoints: be.endpoints.length, matchedBff, matchedBe });

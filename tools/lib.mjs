@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this kit. Shown in every report so it is clear which scripts produced it. */
-export const KIT_VERSION = '0.8.1';
+export const KIT_VERSION = '0.9.0';
 
 /** The test project is the folder that contains tools/. */
 export const testsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -85,6 +85,8 @@ export const DEFAULT_CONFIG = {
   // askLocalLlm: true lets the LOCAL model read the full answers to interpret them; only its
   //   filtered conclusion is shown. Turn it on only when the model runs inside your network.
   // hideFields / showFields: field names to always hide or always show, on top of the built-in rules.
+  // How much code one request to the local model may carry when it reads code for rules (tools/kural.mjs).
+  llmCodeChars: 24000,
   service: { values: 'masked', askLocalLlm: false, hideFields: [], showFields: [], llmChars: 12000 },
   maskWords: []
 };
